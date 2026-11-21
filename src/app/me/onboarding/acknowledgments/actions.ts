@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/rbac";
 import { KEY_TERM_ITEMS } from "@/lib/onboarding";
+import { autoVerifyStep } from "@/lib/onboarding-completion";
 
 const PATH = "/me/onboarding/acknowledgments";
 
@@ -60,14 +61,9 @@ export async function saveKeyTerms(_prevState: SaveKeyTermsState, formData: Form
   revalidatePath(PATH);
 }
 
+// No HR review step anymore -- submitting is treated as final immediately.
 async function submitAcknowledgmentsStep(employeeId: string) {
-  const process = await db.onboardingProcess.findUnique({ where: { employeeId } });
-  if (process) {
-    await db.onboardingStep.update({
-      where: { onboardingProcessId_stepType: { onboardingProcessId: process.id, stepType: "ACKNOWLEDGMENTS" } },
-      data: { status: "SUBMITTED", submittedAt: new Date(), correctionReason: null },
-    });
-  }
+  await autoVerifyStep(employeeId, "ACKNOWLEDGMENTS");
 }
 
 export type CompleteWithoutQuizState = { error: string } | undefined;

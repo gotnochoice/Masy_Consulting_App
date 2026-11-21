@@ -5,9 +5,9 @@ import { db } from "@/lib/db";
 import { requireRole } from "@/lib/rbac";
 import { getClientIp } from "@/lib/application-rate-limit";
 import { ONBOARDING_STEP_ORDER } from "@/lib/onboarding";
-import { notifyOnboardingComplete } from "@/lib/onboarding-notify";
 import { requiredGuarantorCount } from "@/lib/onboarding-process";
 import { generateOnboardingRecordPdf } from "@/lib/onboarding-record-pdf";
+import { finishOnboardingProcess } from "@/lib/onboarding-completion";
 
 const PATH = "/ops/onboarding";
 
@@ -133,6 +133,10 @@ export async function completeOnboarding(employeeId: string): Promise<CompleteOn
 
   const process = await db.onboardingProcess.findUnique({ where: { employeeId }, include: { steps: true } });
   if (!process) return { error: "No onboarding record found." };
+  // Steps auto-verify themselves now (see autoVerifyStep), so a process is usually already
+  // complete by the time anyone could click this -- this guard just avoids double-running the
+  // completion side effects (duplicate post-start tasks, a second notification) in a race.
+  if (process.completedAt) return;
 
   const missing = ONBOARDING_STEP_ORDER.filter(
     (stepType) => process.steps.find((s) => s.stepType === stepType)?.status !== "VERIFIED",
@@ -141,27 +145,7 @@ export async function completeOnboarding(employeeId: string): Promise<CompleteOn
     return { error: `Every step must be verified first. Still pending: ${missing.join(", ")}` };
   }
 
-  await db.$transaction([
-    db.onboardingProcess.update({
-      where: { id: process.id },
-      data: { completedAt: new Date(), completedById: session.user.id },
-    }),
-    db.onboardingTask.createMany({
-      data: [30, 60, 90].map((days) => ({ employeeId, label: `Day ${days} review` })),
-    }),
-  ]);
-
-  await notifyOnboardingComplete(employeeId);
-
-  try {
-    await generateOnboardingRecordPdf(employeeId, session.user.id);
-  } catch (err) {
-    // The completion itself already succeeded (steps verified, tasks created) -- a PDF
-    // generation hiccup (e.g. no blob token configured) shouldn't block that or get retried
-    // automatically, since re-running this action would just fail the same "already complete"
-    // way. HR can still see everything the record would show from the onboarding queue itself.
-    console.error("[completeOnboarding] failed to generate onboarding record PDF:", err);
-  }
+  await finishOnboardingProcess(process.id, employeeId, session.user.id);
 
   revalidatePath(PATH);
   revalidatePath("/me/onboarding");

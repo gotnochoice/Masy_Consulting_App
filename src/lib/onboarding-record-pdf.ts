@@ -155,9 +155,12 @@ export async function generateOnboardingRecordPdf(employeeId: string, generatedB
   for (const stepType of ONBOARDING_STEP_ORDER) {
     const step = process.steps.find((s) => s.stepType === stepType);
     if (!step) continue;
+    // verifiedById is null for a step that auto-verified itself (no one at Ops reviewed it --
+    // see autoVerifyStep), so there's no "by X" to show for those.
+    const verifiedBy = step.verifiedById ? ` by ${verifierEmail(step.verifiedById)}` : "";
     w.text(
       `${ONBOARDING_STEP_LABELS[stepType]}: ${step.status}` +
-        (step.verifiedAt ? ` -- verified ${step.verifiedAt.toLocaleString()} by ${verifierEmail(step.verifiedById)}` : ""),
+        (step.verifiedAt ? ` -- verified ${step.verifiedAt.toLocaleString()}${verifiedBy}` : ""),
     );
   }
   w.text(`Onboarding completed: ${process.completedAt ? process.completedAt.toLocaleString() : "Not yet"}`);

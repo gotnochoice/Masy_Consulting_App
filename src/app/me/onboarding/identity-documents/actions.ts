@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { requireRole } from "@/lib/rbac";
 import { uploadEmployeeDocumentFile } from "@/lib/employee-documents-server";
 import { encryptSensitive } from "@/lib/encryption";
+import { autoVerifyStep } from "@/lib/onboarding-completion";
 
 const PATH = "/me/onboarding/identity-documents";
 const NIN_REGEX = /^\d{11}$/;
@@ -69,7 +70,7 @@ export async function submitIdentityDocuments(
     return { error: "Choose how you're proving your address." };
   }
 
-  const process = await requireProcessAndStep(employeeId);
+  await requireProcessAndStep(employeeId);
 
   let idResult: { url: string } | null = null;
   let idBackResult: { url: string } | null = null;
@@ -157,11 +158,10 @@ export async function submitIdentityDocuments(
           }),
         ]
       : []),
-    db.onboardingStep.update({
-      where: { onboardingProcessId_stepType: { onboardingProcessId: process.id, stepType: "IDENTITY_DOCUMENTS" } },
-      data: { status: "SUBMITTED", submittedAt: new Date(), correctionReason: null },
-    }),
   ]);
+
+  // No HR review step anymore -- submitting is treated as final immediately.
+  await autoVerifyStep(employeeId, "IDENTITY_DOCUMENTS");
 
   revalidatePath(PATH);
   revalidatePath("/me/onboarding");

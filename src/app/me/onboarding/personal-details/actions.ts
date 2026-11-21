@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/rbac";
 import { resolveBankAccountName, namesReasonablyMatch, listNigerianBanks } from "@/lib/bank-verification";
+import { autoVerifyStep } from "@/lib/onboarding-completion";
 
 const PATH = "/me/onboarding/personal-details";
 
@@ -63,30 +64,27 @@ export async function submitPersonalDetails(
   const process = await db.onboardingProcess.findUnique({ where: { employeeId } });
   if (!process) return { error: "No onboarding record found for this employee." };
 
-  await db.$transaction([
-    db.employee.update({
-      where: { id: employeeId },
-      data: {
-        name: parsed.data.name,
-        preferredName: parsed.data.preferredName || null,
-        dateOfBirth: new Date(parsed.data.dateOfBirth),
-        phone: parsed.data.phone,
-        whatsappNumber: parsed.data.whatsappNumber || parsed.data.phone,
-        personalEmail: parsed.data.personalEmail,
-        address: parsed.data.address,
-        emergencyContactName: parsed.data.emergencyContactName,
-        emergencyContactPhone: parsed.data.emergencyContactPhone,
-        bankAccountNumber: parsed.data.bankAccountNumber,
-        bankName: parsed.data.bankName,
-        bankAccountHolderName: parsed.data.bankAccountHolderName,
-        bankNameMatchStatus: matches ? "MATCHED" : "NEEDS_REVIEW",
-      },
-    }),
-    db.onboardingStep.update({
-      where: { onboardingProcessId_stepType: { onboardingProcessId: process.id, stepType: "PERSONAL_DETAILS" } },
-      data: { status: "SUBMITTED", submittedAt: new Date(), correctionReason: null },
-    }),
-  ]);
+  await db.employee.update({
+    where: { id: employeeId },
+    data: {
+      name: parsed.data.name,
+      preferredName: parsed.data.preferredName || null,
+      dateOfBirth: new Date(parsed.data.dateOfBirth),
+      phone: parsed.data.phone,
+      whatsappNumber: parsed.data.whatsappNumber || parsed.data.phone,
+      personalEmail: parsed.data.personalEmail,
+      address: parsed.data.address,
+      emergencyContactName: parsed.data.emergencyContactName,
+      emergencyContactPhone: parsed.data.emergencyContactPhone,
+      bankAccountNumber: parsed.data.bankAccountNumber,
+      bankName: parsed.data.bankName,
+      bankAccountHolderName: parsed.data.bankAccountHolderName,
+      bankNameMatchStatus: matches ? "MATCHED" : "NEEDS_REVIEW",
+    },
+  });
+
+  // No HR review step anymore -- submitting is treated as final immediately.
+  await autoVerifyStep(employeeId, "PERSONAL_DETAILS");
 
   revalidatePath(PATH);
   revalidatePath("/me/onboarding");

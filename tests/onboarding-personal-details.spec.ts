@@ -74,7 +74,8 @@ test("personal details: save draft, verify bank, and submit all route correctly 
   expect(rows[0].name).toBe("ZZTEST Personal Details");
 
   // Submitting completes the step -- onboarding can't be stuck forever just because Paystack
-  // isn't configured.
+  // isn't configured. There's no HR review step anymore, so it jumps straight to VERIFIED
+  // rather than waiting on anyone at Ops (see autoVerifyStep).
   await page.getByRole("button", { name: "Submit", exact: true }).click();
   await page.waitForTimeout(800);
 
@@ -82,7 +83,7 @@ test("personal details: save draft, verify bank, and submit all route correctly 
     `SELECT status FROM "OnboardingStep" os JOIN "OnboardingProcess" op ON op.id = os."onboardingProcessId" WHERE op."employeeId" = $1 AND os."stepType" = 'PERSONAL_DETAILS'`,
     [employeeId],
   );
-  expect(steps[0].status).toBe("SUBMITTED");
+  expect(steps[0].status).toBe("VERIFIED");
 
   // Never silently treated as a confirmed match -- it was typed, not verified.
   const { rows: emp } = await pool.query<{ bankNameMatchStatus: string }>(`SELECT "bankNameMatchStatus" FROM "Employee" WHERE id = $1`, [employeeId]);

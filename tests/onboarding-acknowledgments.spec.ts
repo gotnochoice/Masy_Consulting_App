@@ -139,7 +139,9 @@ test("acknowledgments step: scroll-gated documents, key terms, and a quiz retry 
       `SELECT status FROM "OnboardingStep" WHERE "stepType" = 'ACKNOWLEDGMENTS' AND "onboardingProcessId" = (SELECT id FROM "OnboardingProcess" WHERE "employeeId" = $1)`,
       [employeeId],
     );
-    expect(stepRows[0].status).toBe("SUBMITTED");
+    // No HR review step anymore -- passing the quiz jumps straight to VERIFIED (see
+    // autoVerifyStep) rather than waiting on anyone at Ops.
+    expect(stepRows[0].status).toBe("VERIFIED");
 
     const { rows: attempts } = await pool.query(`SELECT passed FROM "ComprehensionAttempt" WHERE "employeeId" = $1 ORDER BY "attemptedAt"`, [employeeId]);
     expect(attempts.map((a) => a.passed)).toEqual([false, true]);
@@ -193,7 +195,8 @@ test("acknowledgments step skips the agreement, handbook, and quiz entirely when
       `SELECT status FROM "OnboardingStep" WHERE "stepType" = 'ACKNOWLEDGMENTS' AND "onboardingProcessId" = (SELECT id FROM "OnboardingProcess" WHERE "employeeId" = $1)`,
       [employeeId],
     );
-    expect(stepRows[0].status).toBe("SUBMITTED");
+    // No HR review step anymore -- see autoVerifyStep.
+    expect(stepRows[0].status).toBe("VERIFIED");
 
     const { rows: attempts } = await pool.query(`SELECT count(*) FROM "ComprehensionAttempt" WHERE "employeeId" = $1`, [employeeId]);
     expect(Number(attempts[0].count)).toBe(0);
