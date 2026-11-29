@@ -7,7 +7,7 @@ import { getClientIp } from "@/lib/application-rate-limit";
 import { ONBOARDING_STEP_ORDER } from "@/lib/onboarding";
 import { requiredGuarantorCount } from "@/lib/onboarding-process";
 import { generateOnboardingRecordPdf } from "@/lib/onboarding-record-pdf";
-import { finishOnboardingProcess } from "@/lib/onboarding-completion";
+import { finishOnboardingProcess, completeOnboardingIfReady } from "@/lib/onboarding-completion";
 
 const PATH = "/ops/onboarding";
 
@@ -149,6 +149,46 @@ export async function completeOnboarding(employeeId: string): Promise<CompleteOn
 
   revalidatePath(PATH);
   revalidatePath("/me/onboarding");
+}
+
+export type BulkAutoVerifyState = { verifiedCount: number; completedCount: number } | { error: string } | undefined;
+
+// One-off catch-up for anyone who submitted a step before auto-verify shipped (see
+// autoVerifyStep in onboarding-completion.ts) and is still sitting at SUBMITTED, waiting on a
+// review that no longer happens automatically going forward. Only sweeps the three active step
+// types -- GUARANTORS/PROPERTY_HANDOVER/SIGNATURE are out of the compulsory sequence and still
+// go through their own real review (guarantor logs, countersigning), so those are left alone.
+// Verifies every stuck step, then completes any process that ends up fully verified as a result.
+export async function bulkAutoVerifyPendingSteps(): Promise<BulkAutoVerifyState> {
+  await requireRole("MASY_OPS");
+
+  const stuckSteps = await db.onboardingStep.findMany({
+    where: {
+      status: "SUBMITTED",
+      stepType: { in: [...ONBOARDING_STEP_ORDER] },
+      onboardingProcess: { completedAt: null },
+    },
+    select: { id: true, onboardingProcess: { select: { employeeId: true } } },
+  });
+
+  if (stuckSteps.length === 0) return { verifiedCount: 0, completedCount: 0 };
+
+  await db.onboardingStep.updateMany({
+    where: { id: { in: stuckSteps.map((s) => s.id) } },
+    data: { status: "VERIFIED", verifiedAt: new Date(), verifiedById: null, correctionReason: null },
+  });
+
+  const employeeIds = [...new Set(stuckSteps.map((s) => s.onboardingProcess.employeeId))];
+  let completedCount = 0;
+  for (const employeeId of employeeIds) {
+    await completeOnboardingIfReady(employeeId);
+    const process = await db.onboardingProcess.findUnique({ where: { employeeId }, select: { completedAt: true } });
+    if (process?.completedAt) completedCount++;
+  }
+
+  revalidatePath(PATH);
+  revalidatePath("/me/onboarding");
+  return { verifiedCount: stuckSteps.length, completedCount };
 }
 
 // For when the record row exists but generation/upload failed (fileUrl null) -- or HR just

@@ -5,6 +5,7 @@ import { OnboardingStepStatusBadge } from "@/components/onboarding-step-status-b
 import { verifyOnboardingStep, toggleOnboardingTask } from "./actions";
 import { CorrectionForm } from "./correction-form";
 import { CompleteButton } from "./complete-button";
+import { BulkAutoVerifyButton } from "./bulk-auto-verify-button";
 
 function daysUntil(date: Date): number {
   return Math.ceil((date.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
@@ -32,12 +33,32 @@ export default async function OpsOnboardingPage() {
     orderBy: [{ clientOrg: { name: "asc" } }, { startDate: "desc" }],
   });
 
+  // Steps auto-verify themselves now (see autoVerifyStep), so a SUBMITTED row on one of the
+  // three active step types only exists here if it was submitted before that shipped --
+  // surface a one-off catch-up button rather than leaving it to sit until someone notices it
+  // in the queue below.
+  const stuckStepCount = await db.onboardingStep.count({
+    where: { status: "SUBMITTED", stepType: { in: [...ONBOARDING_STEP_ORDER] }, onboardingProcess: { completedAt: null } },
+  });
+
   return (
     <div className="space-y-10">
       <div>
         <span className="mb-2 block h-1 w-9 rounded-full bg-orange" />
         <h1 className="text-2xl font-bold tracking-tight text-ink">Onboarding</h1>
         <p className="text-sm text-slate">Compulsory onboarding verification, and the quick post-start checklist below it.</p>
+      </div>
+
+      {/* Always rendered (not just when stuckStepCount > 0) so the button's own success message
+          stays on screen after a click -- conditionally unmounting this whole block the moment
+          the count drops to 0 would wipe that message out along with it. */}
+      <div className={`space-y-2 rounded-card border px-5 py-4 ${stuckStepCount > 0 ? "border-indigo/30 bg-indigo-tint" : "border-border bg-paper"}`}>
+        <p className={`text-sm ${stuckStepCount > 0 ? "text-indigo" : "text-slate-light"}`}>
+          {stuckStepCount > 0
+            ? `${stuckStepCount} step${stuckStepCount === 1 ? "" : "s"} submitted before auto-verify shipped ${stuckStepCount === 1 ? "is" : "are"} still waiting on review that no longer happens automatically for new submissions.`
+            : "Nothing is waiting on the old manual review from before auto-verify shipped."}
+        </p>
+        <BulkAutoVerifyButton />
       </div>
 
       <div className="space-y-6">
