@@ -298,6 +298,10 @@ model Employee {
   // Monthly data/airtime stipend, separate from salary -- prorated the same way for a partial
   // pay period (see src/lib/payroll.ts).
   dataAllowance      Decimal?            @db.Decimal(12, 2)
+  // Manual early opt-out of payroll for an offboarded employee, before the week-after-offboarding
+  // auto-exclusion kicks in (see payrollEligibilityWhere in src/lib/payroll.ts) -- e.g. once Ops
+  // has confirmed their final pay went out and there's no reason to keep seeing them.
+  removedFromPayrollAt DateTime?
   leaveBalanceDays   Int                 @default(0)
   reviewTemplate     Json?
   contractLetterDraft String?

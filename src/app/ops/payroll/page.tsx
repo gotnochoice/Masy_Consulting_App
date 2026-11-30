@@ -5,9 +5,10 @@ import { db } from "@/lib/db";
 import { formatNaira } from "@/lib/currency";
 import { StatCard } from "@/components/stat-card";
 import { EmployeeAvatar } from "@/components/employee-avatar";
-import { calculateProratedPay, payPeriodFor, currentMonthValue } from "@/lib/payroll";
+import { calculateProratedPay, payPeriodFor, currentMonthValue, payrollEligibilityWhere } from "@/lib/payroll";
 import { monthLabelFor } from "@/lib/monthly-report";
 import { inputClass, labelClass, buttonClass } from "@/lib/form-styles";
+import { RemoveFromPayrollButton } from "./remove-from-payroll-button";
 
 export default async function OpsPayrollPage({
   searchParams,
@@ -22,16 +23,8 @@ export default async function OpsPayrollPage({
   const orgs = await db.clientOrg.findMany({
     orderBy: { name: "asc" },
     include: {
-      // Anyone whose employment overlapped this period at all -- including someone offboarded
-      // partway through it, who still earned pay for the days before that. PENDING is excluded
-      // regardless of dates: they haven't actually started (see the PENDING -> ACTIVE
-      // transition in onboard/[token]/actions.ts), so there's nothing to pay yet.
       employees: {
-        where: {
-          status: { not: "PENDING" },
-          startDate: { lt: periodEndExclusive },
-          OR: [{ offboardedAt: null }, { offboardedAt: { gte: periodStart } }],
-        },
+        where: payrollEligibilityWhere(periodStart, periodEndExclusive),
         orderBy: { name: "asc" },
       },
     },
@@ -117,6 +110,7 @@ export default async function OpsPayrollPage({
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Bank</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Account name</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Account number</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -160,6 +154,9 @@ export default async function OpsPayrollPage({
                               Missing
                             </span>
                           )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {employee.status === "OFFBOARDED" && <RemoveFromPayrollButton employeeId={employee.id} />}
                         </td>
                       </tr>
                     ))}

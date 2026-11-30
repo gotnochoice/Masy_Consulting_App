@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole } from "@/lib/rbac";
 import { db } from "@/lib/db";
-import { calculateProratedPay, payPeriodFor, currentMonthValue } from "@/lib/payroll";
+import { calculateProratedPay, payPeriodFor, currentMonthValue, payrollEligibilityWhere } from "@/lib/payroll";
 
 function csvEscape(value: string) {
   if (/[",\n]/.test(value)) {
@@ -16,14 +16,9 @@ export async function GET(request: NextRequest) {
   const monthValue = request.nextUrl.searchParams.get("month") || currentMonthValue();
   const { periodStart, periodEndExclusive } = payPeriodFor(monthValue);
 
-  // Same eligibility as the payroll page: anyone whose employment overlapped this period at
-  // all, PENDING excluded since they haven't actually started.
+  // Same eligibility as the payroll page.
   const employees = await db.employee.findMany({
-    where: {
-      status: { not: "PENDING" },
-      startDate: { lt: periodEndExclusive },
-      OR: [{ offboardedAt: null }, { offboardedAt: { gte: periodStart } }],
-    },
+    where: payrollEligibilityWhere(periodStart, periodEndExclusive),
     orderBy: [{ clientOrg: { name: "asc" } }, { name: "asc" }],
     include: { clientOrg: true },
   });

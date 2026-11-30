@@ -1,9 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { CLIENT_LOGIN, pool } from "./helpers";
 
-// Mirrors tests/payroll-ops.spec.ts for the client-facing read-only view: same proration rules
-// (calendar days, offboarded-mid-period still shown), just no edit controls or CSV export.
-// Fixed to February 2021 (28 calendar days) so the fractions come out clean.
+// Mirrors tests/payroll-ops.spec.ts for the client-facing read-only view: same eligibility rules
+// (calendar-day proration, offboarded-within-the-last-week still shown for their final pay),
+// just no edit controls or CSV export. Fixed to February 2021 (28 calendar days, and long enough
+// ago that anyone "offboarded" there is well past the one-week grace period regardless of when
+// this suite runs) so the fractions come out clean.
 
 async function makeEmployee(opts: { name: string; status: "ACTIVE" | "OFFBOARDED"; startDate: string; offboardedAt?: string; salary: number; dataAllowance: number }) {
   const { rows: orgRows } = await pool.query<{ id: string }>(`SELECT id FROM "ClientOrg" WHERE slug = 'lagos-bites-catering'`);
@@ -37,6 +39,9 @@ test("client payroll page prorates salary and data allowance for the selected mo
   await makeEmployee({ name: "ZZTEST New Hire", status: "ACTIVE", startDate: "2021-02-15", salary: 100_000, dataAllowance: 10_000 });
   // Left in January -- shouldn't appear in February's payroll at all.
   await makeEmployee({ name: "ZZTEST Past Leaver", status: "OFFBOARDED", startDate: "2019-01-01", offboardedAt: "2021-01-15", salary: 100_000, dataAllowance: 10_000 });
+  // Worked part of February 2021, but years before "now" -- past the one-week grace period,
+  // so this doesn't show even though their employment did overlap this period.
+  await makeEmployee({ name: "ZZTEST Old Leaver", status: "OFFBOARDED", startDate: "2019-01-01", offboardedAt: "2021-02-14", salary: 100_000, dataAllowance: 10_000 });
 
   await page.goto("/login");
   await page.getByLabel("Email").fill(CLIENT_LOGIN.email);
@@ -48,6 +53,7 @@ test("client payroll page prorates salary and data allowance for the selected mo
   await page.waitForLoadState("networkidle");
 
   await expect(page.getByText("ZZTEST Past Leaver")).toHaveCount(0);
+  await expect(page.getByText("ZZTEST Old Leaver")).toHaveCount(0);
 
   const fullMonthRow = page.locator("tr", { has: page.getByText("ZZTEST Full Month", { exact: true }) });
   await expect(fullMonthRow.getByText("28/28")).toBeVisible();

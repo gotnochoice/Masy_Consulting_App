@@ -1,3 +1,5 @@
+import type { Prisma } from "@/generated/prisma/client";
+
 // Pro-rates salary and data allowance for a pay period an employee's own employment window
 // (startDate to offboardedAt, or still active) only partially overlaps -- a new hire who started
 // mid-month, or someone offboarded mid-month, rather than paying a full month either way. Both
@@ -93,4 +95,25 @@ export function payPeriodFor(monthValue: string): { periodStart: Date; periodEnd
 export function currentMonthValue(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+const PAYROLL_GRACE_PERIOD_DAYS = 7;
+
+// Who shows up on payroll for a given period, shared by the Ops page, the client page, and the
+// CSV export so the three can't drift. PENDING is always excluded -- they haven't actually
+// started (see the PENDING -> ACTIVE transition in onboard/[token]/actions.ts). Someone
+// offboarded partway through the period still shows, for their prorated final pay, but only for
+// about a week after the fact -- past that, or as soon as Ops clicks "Remove from payroll" on
+// them (removedFromPayrollAt), they drop off regardless of which period is being viewed.
+export function payrollEligibilityWhere(periodStart: Date, periodEndExclusive: Date): Prisma.EmployeeWhereInput {
+  const graceCutoff = new Date(Date.now() - PAYROLL_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000);
+  return {
+    status: { not: "PENDING" },
+    removedFromPayrollAt: null,
+    startDate: { lt: periodEndExclusive },
+    AND: [
+      { OR: [{ offboardedAt: null }, { offboardedAt: { gte: periodStart } }] },
+      { OR: [{ offboardedAt: null }, { offboardedAt: { gte: graceCutoff } }] },
+    ],
+  };
 }

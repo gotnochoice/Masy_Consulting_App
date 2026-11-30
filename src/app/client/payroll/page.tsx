@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { formatNaira } from "@/lib/currency";
 import { StatCard } from "@/components/stat-card";
 import { EmployeeAvatar } from "@/components/employee-avatar";
-import { calculateProratedPay, payPeriodFor, currentMonthValue } from "@/lib/payroll";
+import { calculateProratedPay, payPeriodFor, currentMonthValue, payrollEligibilityWhere } from "@/lib/payroll";
 import { monthLabelFor } from "@/lib/monthly-report";
 import { inputClass, labelClass, buttonClass } from "@/lib/form-styles";
 
@@ -18,16 +18,9 @@ export default async function ClientPayrollPage({
   const monthValue = month || currentMonthValue();
   const { periodStart, periodEndExclusive } = payPeriodFor(monthValue);
 
-  // Same eligibility as the Ops payroll page: anyone whose employment overlapped this period at
-  // all, including someone offboarded partway through it who still earned pay for the days
-  // before that. PENDING is excluded regardless of dates -- they haven't actually started.
+  // Same eligibility as the Ops payroll page.
   const employees = await db.employee.findMany({
-    where: {
-      clientOrgId: session.user.clientOrgId ?? "__none__",
-      status: { not: "PENDING" },
-      startDate: { lt: periodEndExclusive },
-      OR: [{ offboardedAt: null }, { offboardedAt: { gte: periodStart } }],
-    },
+    where: { clientOrgId: session.user.clientOrgId ?? "__none__", ...payrollEligibilityWhere(periodStart, periodEndExclusive) },
     orderBy: { name: "asc" },
   });
 
