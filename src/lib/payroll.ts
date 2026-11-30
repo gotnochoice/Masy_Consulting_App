@@ -1,0 +1,78 @@
+// Pro-rates a monthly salary for a pay period an employee's own employment window (startDate to
+// offboardedAt, or still active) only partially overlaps -- a new hire who started mid-month, or
+// someone offboarded mid-month, rather than paying a full month either way. Based on working
+// days (Mon-Fri), not calendar days, since weekends aren't worked regardless of start/end date.
+// Deliberately scoped to that partial-period case for now, not day-to-day attendance or
+// unpaid-leave deductions for someone active the whole period -- the system doesn't yet
+// distinguish paid from unpaid leave, so that's a separate feature.
+
+function toUtcDate(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+function countWorkingDays(startInclusive: Date, endInclusive: Date): number {
+  if (startInclusive > endInclusive) return 0;
+  let count = 0;
+  const cursor = new Date(startInclusive);
+  while (cursor <= endInclusive) {
+    const day = cursor.getUTCDay();
+    if (day !== 0 && day !== 6) count++;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return count;
+}
+
+export type ProratedPay = {
+  totalWorkingDays: number;
+  workingDaysPaid: number;
+  proratedSalary: number;
+  isProrated: boolean;
+  // False when the employee's employment window doesn't actually overlap this period at all
+  // (e.g. they start next month, or were offboarded before this one began) -- shouldn't happen
+  // if the caller already filtered to employees active during the period, but kept honest.
+  activeInPeriod: boolean;
+};
+
+export function calculateProratedPay(
+  salary: number,
+  periodStart: Date, // first calendar day of the pay period, inclusive
+  periodEndExclusive: Date, // first calendar day after the period (e.g. the 1st of next month)
+  employeeStartDate: Date,
+  employeeEndDate: Date | null, // offboardedAt (their last working day), or null if still active
+): ProratedPay {
+  const start = toUtcDate(periodStart);
+  const lastDayOfPeriod = toUtcDate(new Date(periodEndExclusive.getTime() - 86_400_000));
+  const totalWorkingDays = countWorkingDays(start, lastDayOfPeriod);
+
+  const empStart = toUtcDate(employeeStartDate);
+  const empEnd = employeeEndDate ? toUtcDate(employeeEndDate) : null;
+
+  const overlapStart = empStart > start ? empStart : start;
+  const overlapEnd = empEnd && empEnd < lastDayOfPeriod ? empEnd : lastDayOfPeriod;
+
+  if (overlapStart > overlapEnd || totalWorkingDays === 0) {
+    return { totalWorkingDays, workingDaysPaid: 0, proratedSalary: 0, isProrated: true, activeInPeriod: false };
+  }
+
+  const workingDaysPaid = countWorkingDays(overlapStart, overlapEnd);
+  const isProrated = workingDaysPaid < totalWorkingDays;
+  const proratedSalary = isProrated ? Math.round((salary * workingDaysPaid) / totalWorkingDays * 100) / 100 : salary;
+
+  return { totalWorkingDays, workingDaysPaid, proratedSalary, isProrated, activeInPeriod: true };
+}
+
+// Parses the "YYYY-MM" value from a <input type="month"> into the pay period's start (1st,
+// inclusive) and end (1st of the next month, exclusive) -- UTC throughout, matching how
+// startDate/offboardedAt are stored.
+export function payPeriodFor(monthValue: string): { periodStart: Date; periodEndExclusive: Date } {
+  const [year, monthNum] = monthValue.split("-").map(Number);
+  return {
+    periodStart: new Date(Date.UTC(year, monthNum - 1, 1)),
+    periodEndExclusive: new Date(Date.UTC(year, monthNum, 1)),
+  };
+}
+
+export function currentMonthValue(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
