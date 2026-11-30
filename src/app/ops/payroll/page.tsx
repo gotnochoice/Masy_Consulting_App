@@ -54,7 +54,7 @@ export default async function OpsPayrollPage({
           <span className="mb-2 block h-1 w-9 rounded-full bg-orange" />
           <h1 className="text-2xl font-bold tracking-tight text-ink">Payroll</h1>
           <p className="text-sm text-slate">
-            Pay for {monthLabelFor(monthValue)}, prorated by working days for anyone who started or left partway
+            Pay for {monthLabelFor(monthValue)}, prorated by calendar days for anyone who started or left partway
             through it.
           </p>
         </div>
@@ -103,7 +103,7 @@ export default async function OpsPayrollPage({
                     <tr>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Name</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Role</th>
-                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Days worked</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Days paid</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Pay</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Bank</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Account name</th>
@@ -121,7 +121,7 @@ export default async function OpsPayrollPage({
                         </td>
                         <td className="px-4 py-2.5 text-slate">{employee.roleTitle}</td>
                         <td className="px-4 py-2.5 text-slate">
-                          {pay.workingDaysPaid}/{pay.totalWorkingDays}
+                          {pay.daysPaid}/{pay.totalDays}
                           {pay.isProrated && (
                             <span className="ml-1.5 rounded-btn bg-orange-light/40 px-1.5 py-0.5 text-[10px] font-medium text-orange">
                               Prorated
