@@ -295,6 +295,9 @@ model Employee {
   shiftLabel         String?
   shiftDescription   String?
   salary             Decimal?            @db.Decimal(12, 2)
+  // Monthly data/airtime stipend, separate from salary -- prorated the same way for a partial
+  // pay period (see src/lib/payroll.ts).
+  dataAllowance      Decimal?            @db.Decimal(12, 2)
   leaveBalanceDays   Int                 @default(0)
   reviewTemplate     Json?
   contractLetterDraft String?

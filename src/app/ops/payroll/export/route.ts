@@ -28,10 +28,31 @@ export async function GET(request: NextRequest) {
     include: { clientOrg: true },
   });
 
-  const headers = ["Organization", "Name", "Role", "Days paid", "Total days in period", "Pay", "Full monthly salary", "Bank", "Account name", "Account number"];
+  const headers = [
+    "Organization",
+    "Name",
+    "Role",
+    "Days paid",
+    "Total days in period",
+    "Salary",
+    "Full monthly salary",
+    "Data allowance",
+    "Full monthly data allowance",
+    "Total pay",
+    "Bank",
+    "Account name",
+    "Account number",
+  ];
 
   const rows = employees.map((e) => {
-    const pay = calculateProratedPay(Number(e.salary ?? 0), periodStart, periodEndExclusive, e.startDate, e.offboardedAt);
+    const pay = calculateProratedPay(
+      Number(e.salary ?? 0),
+      Number(e.dataAllowance ?? 0),
+      periodStart,
+      periodEndExclusive,
+      e.startDate,
+      e.offboardedAt,
+    );
     return [
       e.clientOrg.name,
       e.name,
@@ -40,6 +61,9 @@ export async function GET(request: NextRequest) {
       pay.totalDays.toString(),
       pay.proratedSalary.toString(),
       e.salary?.toString() ?? "",
+      pay.proratedDataAllowance.toString(),
+      e.dataAllowance?.toString() ?? "",
+      pay.totalPay.toString(),
       e.bankName ?? "",
       e.bankAccountHolderName || e.name,
       e.bankAccountNumber ?? "",

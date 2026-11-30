@@ -39,12 +39,19 @@ export default async function OpsPayrollPage({
 
   const withPay = (employee: (typeof orgs)[number]["employees"][number]) => ({
     employee,
-    pay: calculateProratedPay(Number(employee.salary ?? 0), periodStart, periodEndExclusive, employee.startDate, employee.offboardedAt),
+    pay: calculateProratedPay(
+      Number(employee.salary ?? 0),
+      Number(employee.dataAllowance ?? 0),
+      periodStart,
+      periodEndExclusive,
+      employee.startDate,
+      employee.offboardedAt,
+    ),
   });
 
   const orgsWithPay = orgs.map((org) => ({ ...org, employees: org.employees.map(withPay) }));
   const allRows = orgsWithPay.flatMap((o) => o.employees);
-  const totalPayroll = allRows.reduce((sum, r) => sum + r.pay.proratedSalary, 0);
+  const totalPayroll = allRows.reduce((sum, r) => sum + r.pay.totalPay, 0);
   const missingBankDetails = allRows.filter((r) => !r.employee.bankAccountNumber).length;
 
   return (
@@ -88,7 +95,7 @@ export default async function OpsPayrollPage({
       <div className="space-y-6">
         {orgsWithPay.map((org) => {
           if (org.employees.length === 0) return null;
-          const orgTotal = org.employees.reduce((sum, r) => sum + r.pay.proratedSalary, 0);
+          const orgTotal = org.employees.reduce((sum, r) => sum + r.pay.totalPay, 0);
           return (
             <div key={org.id} className="rounded-card border border-border bg-paper">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
@@ -104,7 +111,9 @@ export default async function OpsPayrollPage({
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Name</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Role</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Days paid</th>
-                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Pay</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Salary</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Data allowance</th>
+                      <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Total pay</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Bank</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Account name</th>
                       <th className="px-4 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Account number</th>
@@ -134,6 +143,13 @@ export default async function OpsPayrollPage({
                             <span className="block text-[10px] text-slate-light">of {formatNaira(employee.salary)}/mo</span>
                           )}
                         </td>
+                        <td className="px-4 py-2.5 text-slate">
+                          {formatNaira(pay.proratedDataAllowance)}
+                          {pay.isProrated && (
+                            <span className="block text-[10px] text-slate-light">of {formatNaira(employee.dataAllowance)}/mo</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5 font-medium text-ink">{formatNaira(pay.totalPay)}</td>
                         <td className="px-4 py-2.5 text-slate">{employee.bankName || "-"}</td>
                         <td className="px-4 py-2.5 text-slate">{employee.bankAccountHolderName || employee.name}</td>
                         <td className="px-4 py-2.5">

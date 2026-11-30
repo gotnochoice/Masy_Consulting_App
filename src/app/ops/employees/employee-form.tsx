@@ -17,6 +17,7 @@ export function EmployeeForm({ orgs, employee, defaultOrgId, action, submitLabel
   const startDateValue = employee ? employee.startDate.toISOString().slice(0, 10) : "";
   const dateOfBirthValue = employee?.dateOfBirth ? employee.dateOfBirth.toISOString().slice(0, 10) : "";
   const salaryValue = employee?.salary != null ? employee.salary.toString() : "";
+  const dataAllowanceValue = employee?.dataAllowance != null ? employee.dataAllowance.toString() : "";
 
   return (
     <form action={action} className="space-y-6">
@@ -202,21 +203,36 @@ export function EmployeeForm({ orgs, employee, defaultOrgId, action, submitLabel
 
       <div className="space-y-4">
         <p className={sectionLabelClass}>Compensation & bank details (admin only)</p>
-        <div className="sm:w-1/2 sm:pr-2">
-          <label className={labelClass} htmlFor="salary">Salary / pay rate</label>
-          <input
-            id="salary"
-            name="salary"
-            type="number"
-            min="0"
-            step="0.01"
-            defaultValue={salaryValue}
-            className={inputClass}
-          />
-          <p className="mt-1 text-xs text-slate-light">
-            Visible to Masy Ops and the client&rsquo;s Payroll page. Not shown to the employee.
-          </p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={labelClass} htmlFor="salary">Salary / pay rate (monthly)</label>
+            <input
+              id="salary"
+              name="salary"
+              type="number"
+              min="0"
+              step="0.01"
+              defaultValue={salaryValue}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className={labelClass} htmlFor="dataAllowance">Data allowance (monthly)</label>
+            <input
+              id="dataAllowance"
+              name="dataAllowance"
+              type="number"
+              min="0"
+              step="0.01"
+              defaultValue={dataAllowanceValue}
+              className={inputClass}
+            />
+          </div>
         </div>
+        <p className="text-xs text-slate-light">
+          Both visible to Masy Ops and the client&rsquo;s Payroll page, and both prorated the same way for a partial
+          pay period. Not shown to the employee.
+        </p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className={labelClass} htmlFor="bankName">Bank name</label>

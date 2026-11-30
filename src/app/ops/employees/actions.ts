@@ -35,6 +35,7 @@ const baseFields = {
   emergencyContactName: z.string().optional(),
   emergencyContactPhone: z.string().optional(),
   salary: z.coerce.number().min(0, "Salary can't be negative").optional(),
+  dataAllowance: z.coerce.number().min(0, "Data allowance can't be negative").optional(),
   bankAccountNumber: z.string().optional(),
   bankName: z.string().optional(),
   bankAccountHolderName: z.string().optional(),
@@ -80,6 +81,7 @@ export async function createEmployee(formData: FormData) {
     emergencyContactName: formData.get("emergencyContactName") || undefined,
     emergencyContactPhone: formData.get("emergencyContactPhone") || undefined,
     salary: formData.get("salary") || undefined,
+    dataAllowance: formData.get("dataAllowance") || undefined,
     bankAccountNumber: formData.get("bankAccountNumber") || undefined,
     bankName: formData.get("bankName") || undefined,
     bankAccountHolderName: formData.get("bankAccountHolderName") || undefined,
@@ -100,6 +102,7 @@ export async function createEmployee(formData: FormData) {
     emergencyContactName,
     emergencyContactPhone,
     salary,
+    dataAllowance,
     ...rest
   } = parsed.data;
 
@@ -134,6 +137,7 @@ export async function createEmployee(formData: FormData) {
       emergencyContactName: emergencyContactName ?? null,
       emergencyContactPhone: emergencyContactPhone ?? null,
       salary: salary ?? null,
+      dataAllowance: dataAllowance ?? null,
       photoUrl,
     },
   });
@@ -174,6 +178,7 @@ export async function updateEmployee(employeeId: string, formData: FormData) {
     emergencyContactName: formData.get("emergencyContactName") || undefined,
     emergencyContactPhone: formData.get("emergencyContactPhone") || undefined,
     salary: formData.get("salary") || undefined,
+    dataAllowance: formData.get("dataAllowance") || undefined,
     bankAccountNumber: formData.get("bankAccountNumber") || undefined,
     bankName: formData.get("bankName") || undefined,
     bankAccountHolderName: formData.get("bankAccountHolderName") || undefined,
@@ -196,6 +201,7 @@ export async function updateEmployee(employeeId: string, formData: FormData) {
     emergencyContactName,
     emergencyContactPhone,
     salary,
+    dataAllowance,
     bankAccountNumber,
     bankName,
     bankAccountHolderName,
@@ -229,6 +235,7 @@ export async function updateEmployee(employeeId: string, formData: FormData) {
       emergencyContactName: emergencyContactName ?? null,
       emergencyContactPhone: emergencyContactPhone ?? null,
       salary: salary ?? null,
+      dataAllowance: dataAllowance ?? null,
       bankAccountNumber: bankAccountNumber ?? null,
       bankName: bankName ?? null,
       bankAccountHolderName: bankAccountHolderName ?? null,

@@ -1,7 +1,8 @@
-// Pro-rates a monthly salary for a pay period an employee's own employment window (startDate to
-// offboardedAt, or still active) only partially overlaps -- a new hire who started mid-month, or
-// someone offboarded mid-month, rather than paying a full month either way. Based on calendar
-// days in the month (including weekends), not working days.
+// Pro-rates salary and data allowance for a pay period an employee's own employment window
+// (startDate to offboardedAt, or still active) only partially overlaps -- a new hire who started
+// mid-month, or someone offboarded mid-month, rather than paying a full month either way. Both
+// amounts are prorated the same way, based on calendar days in the month (including weekends),
+// not working days.
 // Deliberately scoped to that partial-period case for now, not day-to-day attendance or
 // unpaid-leave deductions for someone active the whole period -- the system doesn't yet
 // distinguish paid from unpaid leave, so that's a separate feature.
@@ -15,10 +16,16 @@ function countDays(startInclusive: Date, endInclusive: Date): number {
   return Math.round((endInclusive.getTime() - startInclusive.getTime()) / 86_400_000) + 1;
 }
 
+function prorateAmount(amount: number, daysPaid: number, totalDays: number, isProrated: boolean): number {
+  return isProrated ? Math.round((amount * daysPaid) / totalDays * 100) / 100 : amount;
+}
+
 export type ProratedPay = {
   totalDays: number;
   daysPaid: number;
   proratedSalary: number;
+  proratedDataAllowance: number;
+  totalPay: number;
   isProrated: boolean;
   // False when the employee's employment window doesn't actually overlap this period at all
   // (e.g. they start next month, or were offboarded before this one began) -- shouldn't happen
@@ -28,6 +35,7 @@ export type ProratedPay = {
 
 export function calculateProratedPay(
   salary: number,
+  dataAllowance: number,
   periodStart: Date, // first calendar day of the pay period, inclusive
   periodEndExclusive: Date, // first calendar day after the period (e.g. the 1st of next month)
   employeeStartDate: Date,
@@ -44,14 +52,31 @@ export function calculateProratedPay(
   const overlapEnd = empEnd && empEnd < lastDayOfPeriod ? empEnd : lastDayOfPeriod;
 
   if (overlapStart > overlapEnd || totalDays === 0) {
-    return { totalDays, daysPaid: 0, proratedSalary: 0, isProrated: true, activeInPeriod: false };
+    return {
+      totalDays,
+      daysPaid: 0,
+      proratedSalary: 0,
+      proratedDataAllowance: 0,
+      totalPay: 0,
+      isProrated: true,
+      activeInPeriod: false,
+    };
   }
 
   const daysPaid = countDays(overlapStart, overlapEnd);
   const isProrated = daysPaid < totalDays;
-  const proratedSalary = isProrated ? Math.round((salary * daysPaid) / totalDays * 100) / 100 : salary;
+  const proratedSalary = prorateAmount(salary, daysPaid, totalDays, isProrated);
+  const proratedDataAllowance = prorateAmount(dataAllowance, daysPaid, totalDays, isProrated);
 
-  return { totalDays, daysPaid, proratedSalary, isProrated, activeInPeriod: true };
+  return {
+    totalDays,
+    daysPaid,
+    proratedSalary,
+    proratedDataAllowance,
+    totalPay: Math.round((proratedSalary + proratedDataAllowance) * 100) / 100,
+    isProrated,
+    activeInPeriod: true,
+  };
 }
 
 // Parses the "YYYY-MM" value from a <input type="month"> into the pay period's start (1st,
