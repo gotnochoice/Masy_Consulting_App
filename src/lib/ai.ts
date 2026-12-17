@@ -20,6 +20,15 @@ const CLAUDE_MODEL = "claude-haiku-5-5";
 const ONBOARDING_QUESTION_TYPES = ["SHORT_TEXT", "LONG_TEXT", "LINK", "MULTIPLE_CHOICE", "CHECKBOXES"];
 const RESULT_TOOL_NAME = "return_result";
 
+// A tool's input_schema is a hint, not an enforced contract -- Claude can still return a tool
+// call missing a field the schema marked "required" (seen in practice: a short/thin work req
+// coming back with no questions array at all). Every array field pulled off a result goes
+// through this rather than being trusted directly, so a short/empty response degrades to "no
+// suggestions" instead of throwing "Cannot read properties of undefined (reading 'filter')".
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
 // Claude has no "response schema" mode like some other providers -- the reliable way to get
 // back JSON matching a shape is to force it to call a single tool whose input_schema is that
 // shape. The tool is never actually "run"; its input *is* the structured result we want.
@@ -117,7 +126,7 @@ only for questions essential to screening this candidate, false for nice-to-have
     required: ["questions"],
   })) as { questions: SuggestedQuestion[] };
 
-  return result.questions
+  return asArray<SuggestedQuestion>(result.questions)
     .filter((q) => q.label && ["SHORT_TEXT", "LONG_TEXT", "LINK"].includes(q.type))
     .slice(0, 6);
 }
@@ -151,7 +160,7 @@ honest reflection, not yes/no answers. Do not include generic closing sections l
     required: ["sections"],
   })) as { sections: ReviewTemplateSection[] };
 
-  return result.sections
+  return asArray<ReviewTemplateSection>(result.sections)
     .filter((s) => s.section && Array.isArray(s.questions) && s.questions.length > 0)
     .slice(0, 5);
 }
@@ -204,7 +213,7 @@ export async function extractOnboardingQuestionsFromDocument(
     "file" in input ? input.file : undefined,
   )) as { questions: SuggestedOnboardingQuestion[] };
 
-  return result.questions
+  return asArray<SuggestedOnboardingQuestion>(result.questions)
     .filter((q) => q.label && ONBOARDING_QUESTION_TYPES.includes(q.type))
     .map((q) => ({ ...q, options: Array.isArray(q.options) ? q.options.filter(Boolean) : [] }))
     .slice(0, 20);
@@ -264,7 +273,7 @@ ${candidateBlock}`;
   })) as { rankings: CandidateRanking[] };
 
   const validIds = new Set(candidates.map((c) => c.id));
-  return result.rankings.filter(
+  return asArray<CandidateRanking>(result.rankings).filter(
     (r) => validIds.has(r.candidateId) && typeof r.score === "number" && r.score >= 0 && r.score <= 100,
   );
 }
@@ -330,7 +339,7 @@ company history) that weren't given to you in the brief.`;
     required: ["description"],
   })) as { description: string };
 
-  return result.description.trim();
+  return (result.description || "").trim();
 }
 
 export async function draftContractLetter(details: {
@@ -374,7 +383,7 @@ Plain text, no markdown formatting, ready to paste into an email or document.`;
     required: ["letter"],
   })) as { letter: string };
 
-  return result.letter.trim();
+  return (result.letter || "").trim();
 }
 
 // Transcribes an uploaded reference document (offer letter template/letterhead) to plain
@@ -391,7 +400,7 @@ text content, exactly as written.`;
     required: ["text"],
   }, file)) as { text: string };
 
-  return result.text.trim();
+  return (result.text || "").trim();
 }
 
 export type RoleDraft = { description: string; questions: SuggestedQuestion[] };
@@ -445,8 +454,8 @@ to screening this candidate, false for nice-to-have ones.`;
   })) as RoleDraft;
 
   return {
-    description: result.description.trim(),
-    questions: result.questions
+    description: (result.description || "").trim(),
+    questions: asArray<SuggestedQuestion>(result.questions)
       .filter((q) => q.label && ["SHORT_TEXT", "LONG_TEXT", "LINK"].includes(q.type))
       .slice(0, 6),
   };
@@ -507,7 +516,7 @@ Plain text, no markdown formatting, ready to be reviewed and edited by the owner
     required: ["agreement"],
   })) as { agreement: string };
 
-  return result.agreement.trim();
+  return (result.agreement || "").trim();
 }
 
 export type HandbookBrief = {
@@ -546,7 +555,7 @@ Plain text, no markdown formatting.`;
     required: ["handbook"],
   })) as { handbook: string };
 
-  return result.handbook.trim();
+  return (result.handbook || "").trim();
 }
 
 export type DraftComprehensionQuestion = {
@@ -596,7 +605,7 @@ ${agreementText}
     required: ["questions"],
   })) as { questions: DraftComprehensionQuestion[] };
 
-  return result.questions
+  return asArray<DraftComprehensionQuestion>(result.questions)
     .filter((q) => q.question && Array.isArray(q.choices) && q.choices.length === 4 && q.correctChoiceIndex >= 0 && q.correctChoiceIndex <= 3)
     .slice(0, 8);
 }
