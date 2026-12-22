@@ -50,6 +50,7 @@ import {
   sendCandidateInterviewInviteEmail,
   sendCandidateOfferEmail,
   sendCandidateTaskInviteEmail,
+  getCandidateTaskLink,
   convertCandidateToEmployee,
 } from "../actions";
 
@@ -371,6 +372,7 @@ const candidateSelect = {
   offerEmailSentAt: true,
   taskInviteSentAt: true,
   taskSubmittedAt: true,
+  taskToken: true,
   convertedEmployeeId: true,
   aiScore: true,
   aiRationale: true,
@@ -652,6 +654,7 @@ function postAnswers(answers, timestamp) {
                   const sendInterviewInviteWithIds = sendCandidateInterviewInviteEmail.bind(null, candidate.id, role.id);
                   const sendOfferWithIds = sendCandidateOfferEmail.bind(null, candidate.id, role.id);
                   const sendTaskInviteWithIds = sendCandidateTaskInviteEmail.bind(null, candidate.id, role.id);
+                  const getTaskLinkWithIds = getCandidateTaskLink.bind(null, candidate.id, role.id);
                   const convertToEmployeeWithIds = convertCandidateToEmployee.bind(null, candidate.id, role.id);
                   return (
                     <CandidateCard
@@ -659,12 +662,14 @@ function postAnswers(answers, timestamp) {
                       candidate={candidate}
                       roleTitle={role.title}
                       hasTaskQuestions={taskQuestions.length > 0}
+                      taskLink={candidate.taskToken ? `${origin}/task/${candidate.taskToken}` : null}
                       updateStage={updateStageWithIds}
                       deleteCandidate={deleteWithIds}
                       sendRejectionEmail={sendRejectionWithIds}
                       sendInterviewInviteEmail={sendInterviewInviteWithIds}
                       sendOfferEmail={sendOfferWithIds}
                       sendTaskInviteEmail={sendTaskInviteWithIds}
+                      getTaskLink={getTaskLinkWithIds}
                       convertToEmployee={convertToEmployeeWithIds}
                     />
                   );

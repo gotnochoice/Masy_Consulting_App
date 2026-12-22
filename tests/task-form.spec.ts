@@ -95,3 +95,47 @@ test("filtering task: Ops sets it up, moving to Screening sends it, candidate su
   await cleanupZzTestCandidates(role.id);
   await cleanupZzTestTaskQuestions(role.id);
 });
+
+test("filtering task: Ops can grab the link themselves for a candidate with no email on file", async ({ page }) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+  await page.locator("#taskLabel").fill("ZZTEST Task Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Question")).toBeVisible();
+
+  // No email on file -- the automated invite can't be sent, but the link should still be
+  // gettable for Ops to paste into a WhatsApp message or wherever else they reach this candidate.
+  await page.getByText("+ Add a candidate manually").click();
+  await page.getByLabel("Name").fill("ZZTEST No Email Candidate");
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  await expect(page.getByRole("button", { name: "ZZTEST No Email Candidate" })).toBeVisible();
+
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM "Candidate" WHERE "openRoleId" = $1 AND name = $2`,
+    [role.id, "ZZTEST No Email Candidate"],
+  );
+  const candidateId = rows[0].id;
+
+  await page.locator(`#candidate-${candidateId}`).locator('select[name="stage"]').selectOption("SCREENING");
+  await page.waitForLoadState("networkidle");
+
+  const card = page.locator(`#candidate-${candidateId}`);
+  await expect(card.getByText(/No email on file/)).toBeVisible();
+  await card.getByRole("button", { name: "Get task link to send myself" }).click();
+  await expect(card.getByRole("button", { name: "Copy link" })).toBeVisible();
+
+  const afterGet = await pool.query<{ taskToken: string | null }>(
+    `SELECT "taskToken" FROM "Candidate" WHERE id = $1`,
+    [candidateId],
+  );
+  expect(afterGet.rows[0].taskToken).not.toBeNull();
+
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+});

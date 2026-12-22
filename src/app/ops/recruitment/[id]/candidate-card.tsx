@@ -10,6 +10,7 @@ import { resolveImageUrl } from "@/lib/drive-image";
 import { AnswerValue } from "@/components/answer-value";
 import { formatDateShort } from "@/lib/leave";
 import { ConvertToEmployeeAction } from "@/components/convert-to-employee-action";
+import { CopyLinkButton } from "./copy-link-button";
 import type { ConvertToEmployeeState } from "../actions";
 
 const GOOGLE_FORM_NOTES_PREFIX = /^Submitted via Google Form(?: \(".*"\))?:\n\n/;
@@ -59,23 +60,27 @@ export function CandidateCard({
   candidate,
   roleTitle,
   hasTaskQuestions,
+  taskLink,
   updateStage,
   deleteCandidate,
   sendRejectionEmail,
   sendInterviewInviteEmail,
   sendOfferEmail,
   sendTaskInviteEmail,
+  getTaskLink,
   convertToEmployee,
 }: {
   candidate: CandidateWithAnswers;
   roleTitle: string;
   hasTaskQuestions: boolean;
+  taskLink: string | null;
   updateStage: (formData: FormData) => Promise<void>;
   deleteCandidate: (formData: FormData) => Promise<void>;
   sendRejectionEmail: (formData: FormData) => Promise<void>;
   sendInterviewInviteEmail: (formData: FormData) => Promise<void>;
   sendOfferEmail: (formData: FormData) => Promise<void>;
   sendTaskInviteEmail: (formData: FormData) => Promise<void>;
+  getTaskLink: (formData: FormData) => Promise<void>;
   convertToEmployee: (prevState: ConvertToEmployeeState, formData: FormData) => Promise<ConvertToEmployeeState>;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -184,7 +189,7 @@ export function CandidateCard({
         />
       )}
       {candidate.stage === "SCREENING" && hasTaskQuestions && (
-        <div>
+        <div className="mt-2 space-y-1.5">
           <EmailAction
             action={sendTaskInviteEmail}
             sentAt={candidate.taskInviteSentAt}
@@ -193,9 +198,18 @@ export function CandidateCard({
             label="task invite"
           />
           {candidate.taskInviteSentAt && (
-            <p className="mt-0.5 text-[11px] text-slate-light">
+            <p className="text-[11px] text-slate-light">
               {candidate.taskSubmittedAt ? "Submitted" : "Not submitted yet"}
             </p>
+          )}
+          {taskLink ? (
+            <CopyLinkButton link={taskLink} />
+          ) : (
+            <form action={getTaskLink}>
+              <button type="submit" className="text-xs font-medium text-slate hover:text-ink">
+                Get task link to send myself
+              </button>
+            </form>
           )}
         </div>
       )}

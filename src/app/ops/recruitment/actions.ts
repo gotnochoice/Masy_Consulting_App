@@ -1114,3 +1114,22 @@ export async function sendCandidateTaskInviteEmail(candidateId: string, roleId: 
   revalidatePath(`/ops/applicants/${candidateId}`);
 }
 
+// Generates (or reuses) the candidate's task-form token WITHOUT sending the automated email --
+// for when Ops would rather paste the link into their own message than use the canned one.
+export async function getCandidateTaskLink(candidateId: string, roleId: string) {
+  await requireRole("MASY_OPS");
+
+  const candidate = await db.candidate.findUnique({ where: { id: candidateId }, select: { taskToken: true } });
+  if (!candidate) throw new Error("Candidate not found");
+
+  if (!candidate.taskToken) {
+    await db.candidate.update({
+      where: { id: candidateId },
+      data: { taskToken: randomBytes(24).toString("hex") },
+    });
+  }
+
+  revalidatePath(`/ops/recruitment/${roleId}`);
+  revalidatePath(`/ops/applicants/${candidateId}`);
+}
+
