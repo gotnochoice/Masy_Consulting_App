@@ -139,3 +139,88 @@ test("filtering task: Ops can grab the link themselves for a candidate with no e
   await cleanupZzTestCandidates(role.id);
   await cleanupZzTestTaskQuestions(role.id);
 });
+
+test("shareable task link: a new visitor creates a candidate, an existing applicant's email attaches instead", async ({
+  page,
+  context,
+}) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+  await page.locator("#taskLabel").fill("ZZTEST Task Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Question")).toBeVisible();
+
+  // An existing applicant, added before this test, who never went near the task flow yet.
+  await page.getByText("+ Add a candidate manually").click();
+  await page.getByLabel("Name").fill("ZZTEST Existing Applicant");
+  await page.getByLabel("Email (optional)").fill("zztest-existing@example.com");
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  await expect(page.getByRole("button", { name: "ZZTEST Existing Applicant" })).toBeVisible();
+
+  const before = await pool.query<{ id: string }>(
+    `SELECT id FROM "Candidate" WHERE "openRoleId" = $1 AND name = $2`,
+    [role.id, "ZZTEST Existing Applicant"],
+  );
+  const existingCandidateId = before.rows[0].id;
+
+  // Grab the shareable link shown in the Filtering task section.
+  const copyButton = taskSection.getByRole("button", { name: "Copy link" });
+  await expect(copyButton).toBeVisible();
+
+  // A brand new visitor, not on file at all yet.
+  const newVisitorPage = await context.newPage();
+  await newVisitorPage.goto(`/${role.companySlug}/task/${role.slug}`);
+  await newVisitorPage.getByLabel("Full name").fill("ZZTEST New Visitor");
+  await newVisitorPage.getByLabel("Email").fill("zztest-new-visitor@example.com");
+  await newVisitorPage.locator('textarea[name^="answer_"], input[name^="answer_"]').first().fill("New visitor answer");
+  await newVisitorPage.getByRole("button", { name: "Submit" }).click();
+  await expect(newVisitorPage.getByText("Task submitted")).toBeVisible();
+  await newVisitorPage.close();
+
+  const created = await pool.query<{ id: string; stage: string; source: string }>(
+    `SELECT id, stage, source FROM "Candidate" WHERE "openRoleId" = $1 AND email = $2`,
+    [role.id, "zztest-new-visitor@example.com"],
+  );
+  expect(created.rows).toHaveLength(1);
+  expect(created.rows[0].stage).toBe("SCREENING");
+  expect(created.rows[0].source).toBe("MASY_SOURCED");
+
+  // The existing applicant uses the same link with their own email -- answers attach to their
+  // existing record rather than creating a duplicate candidate.
+  const existingVisitorPage = await context.newPage();
+  await existingVisitorPage.goto(`/${role.companySlug}/task/${role.slug}`);
+  await existingVisitorPage.getByLabel("Full name").fill("ZZTEST Existing Applicant");
+  await existingVisitorPage.getByLabel("Email").fill("zztest-existing@example.com");
+  await existingVisitorPage
+    .locator('textarea[name^="answer_"], input[name^="answer_"]')
+    .first()
+    .fill("Existing applicant answer");
+  await existingVisitorPage.getByRole("button", { name: "Submit" }).click();
+  await expect(existingVisitorPage.getByText("Task submitted")).toBeVisible();
+  await existingVisitorPage.close();
+
+  const stillOne = await pool.query<{ id: string }>(
+    `SELECT id FROM "Candidate" WHERE "openRoleId" = $1 AND email = $2`,
+    [role.id, "zztest-existing@example.com"],
+  );
+  expect(stillOne.rows).toHaveLength(1);
+  expect(stillOne.rows[0].id).toBe(existingCandidateId);
+
+  const answer = await pool.query<{ value: string }>(
+    `SELECT ca.value FROM "CandidateAnswer" ca
+     JOIN "RoleQuestion" rq ON rq.id = ca."roleQuestionId"
+     WHERE ca."candidateId" = $1 AND rq.label = 'ZZTEST Task Question'`,
+    [existingCandidateId],
+  );
+  expect(answer.rows).toHaveLength(1);
+  expect(answer.rows[0].value).toBe("Existing applicant answer");
+
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+});

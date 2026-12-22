@@ -420,6 +420,7 @@ export default async function RolePipelinePage({ params }: { params: Promise<{ i
 
   const origin = await getOrigin();
   const applyLink = `${origin}/${role.clientOrg.slug}/apply/${role.slug}`;
+  const taskFormLink = `${origin}/${role.clientOrg.slug}/task/${role.slug}`;
   const shortLink = role.shortCode ? `${origin}/go/${role.shortCode}` : null;
   const googleFormWebhookUrl = role.googleFormWebhookToken
     ? `${origin}/api/webhooks/google-form/${role.googleFormWebhookToken}`
@@ -1296,9 +1297,24 @@ function postAnswers(answers, timestamp) {
           <p className="mb-4 text-sm text-slate">
             A separate, shorter form for filtering candidates after they&rsquo;ve applied -- a writing sample, a short
             task, anything you want them to do before an interview. Once this has at least one question, moving a
-            candidate to &ldquo;Screening&rdquo; emails them a one-time link to fill it out; their answers show up on
-            their card like application answers do.
+            candidate to &ldquo;Screening&rdquo; emails them a one-time link to fill it out, or you can grab a link
+            for one specific candidate from their card. Their answers show up on their card like application answers
+            do.
           </p>
+
+          {taskQuestions.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-btn border border-border bg-paper-2 p-3">
+              <div>
+                <p className="text-sm font-semibold text-ink">Shareable task link</p>
+                <p className="text-xs text-slate-light">
+                  One link for this task -- copy it and send it to anyone yourself (WhatsApp, email, wherever).
+                  Whoever fills it out enters their own name and email; if it matches an existing applicant, their
+                  answers attach to that application, otherwise a new candidate is added in Screening.
+                </p>
+              </div>
+              <CopyLinkButton link={taskFormLink} />
+            </div>
+          )}
 
           {ungroupedTaskQuestions.length > 0 && (
             <div className="mb-4 space-y-2">
