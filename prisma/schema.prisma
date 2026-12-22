@@ -75,6 +75,14 @@ enum CandidateSource {
   GOOGLE_FORM
 }
 
+// Distinguishes the initial public application form from the post-application "filtering
+// task" form -- both are built from the same QuestionSection/RoleQuestion rows, just tagged
+// by which form they belong to, rather than duplicating those tables.
+enum QuestionFormType {
+  APPLICATION
+  TASK
+}
+
 enum QuestionType {
   SHORT_TEXT
   LONG_TEXT
@@ -528,19 +536,21 @@ model OpenRole {
 }
 
 model QuestionSection {
-  id         String         @id @default(cuid())
+  id         String           @id @default(cuid())
   openRoleId String
-  openRole   OpenRole       @relation(fields: [openRoleId], references: [id], onDelete: Cascade)
+  openRole   OpenRole         @relation(fields: [openRoleId], references: [id], onDelete: Cascade)
+  formType   QuestionFormType @default(APPLICATION)
   title      String
-  order      Int            @default(0)
+  order      Int              @default(0)
   questions  RoleQuestion[]
-  createdAt  DateTime       @default(now())
+  createdAt  DateTime         @default(now())
 }
 
 model RoleQuestion {
   id         String            @id @default(cuid())
   openRoleId String
   openRole   OpenRole          @relation(fields: [openRoleId], references: [id], onDelete: Cascade)
+  formType   QuestionFormType  @default(APPLICATION)
   sectionId  String?
   section    QuestionSection?  @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   label      String
@@ -574,6 +584,12 @@ model Candidate {
   rejectionEmailSentAt   DateTime?
   interviewInviteSentAt  DateTime?
   offerEmailSentAt       DateTime?
+  // The post-application filtering task: a one-time token mailed to the candidate once Ops
+  // moves them to Screening, the public link they use to submit it (/task/[taskToken]), and
+  // when they actually submitted it.
+  taskToken              String?           @unique
+  taskInviteSentAt       DateTime?
+  taskSubmittedAt        DateTime?
   convertedEmployeeId String?           @unique
   convertedEmployee   Employee?         @relation(fields: [convertedEmployeeId], references: [id])
   convertedAt         DateTime?

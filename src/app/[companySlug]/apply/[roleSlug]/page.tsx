@@ -18,8 +18,10 @@ export default async function ApplyPage({
     where: { slug: roleSlug, clientOrg: { slug: companySlug } },
     include: {
       clientOrg: true,
-      questions: { orderBy: { order: "asc" } },
-      questionSections: { orderBy: { order: "asc" } },
+      // The post-application "filtering task" form reuses these same tables (tagged
+      // formType: "TASK") -- the public application form must only ever see its own.
+      questions: { where: { formType: "APPLICATION" }, orderBy: { order: "asc" } },
+      questionSections: { where: { formType: "APPLICATION" }, orderBy: { order: "asc" } },
     },
   });
 

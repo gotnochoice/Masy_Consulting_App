@@ -25,6 +25,7 @@ export async function updateCandidateStageShared(candidateId: string, stage: unk
       rejectionEmailSentAt: true,
       interviewInviteSentAt: true,
       offerEmailSentAt: true,
+      taskInviteSentAt: true,
     },
   });
   if (!candidate) throw new Error("Candidate not found");

@@ -42,7 +42,10 @@ export async function submitGroupApplication(
     include: {
       clientOrg: true,
       questions: true,
-      roles: { where: { acceptingApplications: true, mode: "FORMAL" }, include: { questions: true } },
+      roles: {
+        where: { acceptingApplications: true, mode: "FORMAL" },
+        include: { questions: { where: { formType: "APPLICATION" } } },
+      },
     },
   });
   if (!group) {

@@ -39,6 +39,24 @@ export function interviewInviteEmail(
   };
 }
 
+export function taskInviteEmail(
+  candidateName: string,
+  roleTitle: string,
+  companyName: string,
+  taskLink: string,
+): EmailContent {
+  return {
+    subject: `A quick task for your ${roleTitle} application at ${companyName}`,
+    body:
+      `Hi ${candidateName},\n\n` +
+      `Thanks again for applying for the ${roleTitle} role at ${companyName}. As the next step, we'd like you to ` +
+      `complete a short task:\n\n${taskLink}\n\n` +
+      `Please submit it at your earliest convenience.\n\n` +
+      `Best regards,\nThe ${companyName} Hiring Team\n(via Masy Consulting)\n\n` +
+      `This is an automated message. Please don't reply to this email.`,
+  };
+}
+
 export function offerEmail(
   candidateName: string,
   roleTitle: string,

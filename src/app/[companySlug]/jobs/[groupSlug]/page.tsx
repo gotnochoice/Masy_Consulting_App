@@ -18,7 +18,10 @@ export default async function GroupApplyPage({
       questions: { orderBy: { order: "asc" } },
       roles: {
         where: { acceptingApplications: true, mode: "FORMAL" },
-        include: { questions: { orderBy: { order: "asc" } }, questionSections: { orderBy: { order: "asc" } } },
+        include: {
+          questions: { where: { formType: "APPLICATION" }, orderBy: { order: "asc" } },
+          questionSections: { where: { formType: "APPLICATION" }, orderBy: { order: "asc" } },
+        },
         orderBy: [{ displayOrder: "asc" }, { title: "asc" }],
       },
     },

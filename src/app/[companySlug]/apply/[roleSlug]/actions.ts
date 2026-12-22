@@ -38,7 +38,7 @@ export async function submitApplication(
 
   const role = await db.openRole.findFirst({
     where: { slug: roleSlug, clientOrg: { slug: companySlug } },
-    include: { questions: true, clientOrg: true },
+    include: { questions: { where: { formType: "APPLICATION" } }, clientOrg: true },
   });
   if (!role || !role.acceptingApplications) {
     return { error: "This role is no longer accepting applications." };

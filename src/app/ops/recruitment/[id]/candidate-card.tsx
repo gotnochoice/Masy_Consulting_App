@@ -45,31 +45,37 @@ type CandidateWithAnswers = {
   rejectionEmailSentAt: Date | null;
   interviewInviteSentAt: Date | null;
   offerEmailSentAt: Date | null;
+  taskInviteSentAt: Date | null;
+  taskSubmittedAt: Date | null;
   convertedEmployeeId: string | null;
   createdAt: Date;
   aiScore: number | null;
   aiRationale: string | null;
-  answers: { id: string; value: string; roleQuestion: { label: string; type: string } }[];
+  answers: { id: string; value: string; roleQuestion: { label: string; type: string; formType: string } }[];
   generalAnswers: { id: string; value: string; generalQuestion: { label: string; type: string } }[];
 };
 
 export function CandidateCard({
   candidate,
   roleTitle,
+  hasTaskQuestions,
   updateStage,
   deleteCandidate,
   sendRejectionEmail,
   sendInterviewInviteEmail,
   sendOfferEmail,
+  sendTaskInviteEmail,
   convertToEmployee,
 }: {
   candidate: CandidateWithAnswers;
   roleTitle: string;
+  hasTaskQuestions: boolean;
   updateStage: (formData: FormData) => Promise<void>;
   deleteCandidate: (formData: FormData) => Promise<void>;
   sendRejectionEmail: (formData: FormData) => Promise<void>;
   sendInterviewInviteEmail: (formData: FormData) => Promise<void>;
   sendOfferEmail: (formData: FormData) => Promise<void>;
+  sendTaskInviteEmail: (formData: FormData) => Promise<void>;
   convertToEmployee: (prevState: ConvertToEmployeeState, formData: FormData) => Promise<ConvertToEmployeeState>;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -77,6 +83,8 @@ export function CandidateCard({
     candidate.answers.length > 0 || candidate.generalAnswers.length > 0 || !!candidate.notes || !!candidate.howHeard;
   const googleFormAnswers =
     candidate.source === "GOOGLE_FORM" && candidate.notes ? parseGoogleFormNotes(candidate.notes) : null;
+  const applicationAnswers = candidate.answers.filter((a) => a.roleQuestion.formType !== "TASK");
+  const taskAnswers = candidate.answers.filter((a) => a.roleQuestion.formType === "TASK");
 
   return (
     <div id={`candidate-${candidate.id}`} className="rounded-card border border-border bg-paper p-4 scroll-mt-4">
@@ -174,6 +182,22 @@ export function CandidateCard({
           confirmMessage={`Send a rejection email to ${candidate.name}${candidate.email ? ` at ${candidate.email}` : ""}?`}
           label="rejection email"
         />
+      )}
+      {candidate.stage === "SCREENING" && hasTaskQuestions && (
+        <div>
+          <EmailAction
+            action={sendTaskInviteEmail}
+            sentAt={candidate.taskInviteSentAt}
+            hasEmail={!!candidate.email}
+            confirmMessage={`Send the filtering task to ${candidate.name}${candidate.email ? ` at ${candidate.email}` : ""}?`}
+            label="task invite"
+          />
+          {candidate.taskInviteSentAt && (
+            <p className="mt-0.5 text-[11px] text-slate-light">
+              {candidate.taskSubmittedAt ? "Submitted" : "Not submitted yet"}
+            </p>
+          )}
+        </div>
       )}
       {candidate.stage === "INTERVIEWING" && (
         <EmailAction
@@ -307,7 +331,7 @@ export function CandidateCard({
                   <AnswerValue type={a.generalQuestion.type} value={a.value} label={a.generalQuestion.label} />
                 </div>
               ))}
-              {candidate.answers.map((a) => (
+              {applicationAnswers.map((a) => (
                 <div key={a.id}>
                   <p className="text-xs font-medium uppercase tracking-wide text-slate-light">
                     {a.roleQuestion.label}
@@ -315,6 +339,19 @@ export function CandidateCard({
                   <AnswerValue type={a.roleQuestion.type} value={a.value} label={a.roleQuestion.label} />
                 </div>
               ))}
+              {taskAnswers.length > 0 && (
+                <div className="space-y-5 border-t border-border pt-5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-indigo">Filtering task answers</p>
+                  {taskAnswers.map((a) => (
+                    <div key={a.id}>
+                      <p className="text-xs font-medium uppercase tracking-wide text-slate-light">
+                        {a.roleQuestion.label}
+                      </p>
+                      <AnswerValue type={a.roleQuestion.type} value={a.value} label={a.roleQuestion.label} />
+                    </div>
+                  ))}
+                </div>
+              )}
               {googleFormAnswers
                 ? googleFormAnswers.map((qa, i) => (
                     <div key={i}>

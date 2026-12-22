@@ -49,6 +49,7 @@ import {
   sendCandidateRejectionEmail,
   sendCandidateInterviewInviteEmail,
   sendCandidateOfferEmail,
+  sendCandidateTaskInviteEmail,
   convertCandidateToEmployee,
 } from "../actions";
 
@@ -368,6 +369,8 @@ const candidateSelect = {
   rejectionEmailSentAt: true,
   interviewInviteSentAt: true,
   offerEmailSentAt: true,
+  taskInviteSentAt: true,
+  taskSubmittedAt: true,
   convertedEmployeeId: true,
   aiScore: true,
   aiRationale: true,
@@ -495,8 +498,10 @@ function postAnswers(answers, timestamp) {
   const enableGoogleFormIntakeWithId = enableGoogleFormIntake.bind(null, role.id);
   const disableGoogleFormIntakeWithId = disableGoogleFormIntake.bind(null, role.id);
   const updateGoogleFormPublicUrlWithId = updateRoleGoogleFormPublicUrl.bind(null, role.id);
-  const addQuestionWithId = addQuestion.bind(null, role.id);
-  const createSectionWithId = createQuestionSection.bind(null, role.id);
+  const addQuestionWithId = addQuestion.bind(null, role.id, "APPLICATION");
+  const createSectionWithId = createQuestionSection.bind(null, role.id, "APPLICATION");
+  const addTaskQuestionWithId = addQuestion.bind(null, role.id, "TASK");
+  const createTaskSectionWithId = createQuestionSection.bind(null, role.id, "TASK");
   const clearAllWithId = clearAllCandidates.bind(null, role.id);
   const removeDuplicatesWithId = removeDuplicateCandidates.bind(null, role.id);
 
@@ -517,9 +522,21 @@ function postAnswers(answers, timestamp) {
     return total;
   })();
 
-  const ungroupedQuestions = role.questions.filter((q) => !q.sectionId);
+  const applicationQuestions = role.questions.filter((q) => q.formType === "APPLICATION");
+  const applicationSections = role.questionSections.filter((s) => s.formType === "APPLICATION");
+  const ungroupedQuestions = applicationQuestions.filter((q) => !q.sectionId);
   const questionsBySection = new Map(
-    role.questionSections.map((s) => [s.id, role.questions.filter((q) => q.sectionId === s.id)]),
+    applicationSections.map((s) => [s.id, applicationQuestions.filter((q) => q.sectionId === s.id)]),
+  );
+
+  // The post-application "filtering task" form -- a separate set of questions sent to a
+  // candidate once Ops moves them to Screening, kept in the same RoleQuestion/QuestionSection
+  // tables as the application questions above but tagged formType: "TASK" so the two never mix.
+  const taskQuestions = role.questions.filter((q) => q.formType === "TASK");
+  const taskSections = role.questionSections.filter((s) => s.formType === "TASK");
+  const ungroupedTaskQuestions = taskQuestions.filter((q) => !q.sectionId);
+  const taskQuestionsBySection = new Map(
+    taskSections.map((s) => [s.id, taskQuestions.filter((q) => q.sectionId === s.id)]),
   );
 
   const googleFormCreatorScript = googleFormWebhookUrl
@@ -634,17 +651,20 @@ function postAnswers(answers, timestamp) {
                   const sendRejectionWithIds = sendCandidateRejectionEmail.bind(null, candidate.id, role.id);
                   const sendInterviewInviteWithIds = sendCandidateInterviewInviteEmail.bind(null, candidate.id, role.id);
                   const sendOfferWithIds = sendCandidateOfferEmail.bind(null, candidate.id, role.id);
+                  const sendTaskInviteWithIds = sendCandidateTaskInviteEmail.bind(null, candidate.id, role.id);
                   const convertToEmployeeWithIds = convertCandidateToEmployee.bind(null, candidate.id, role.id);
                   return (
                     <CandidateCard
                       key={candidate.id}
                       candidate={candidate}
                       roleTitle={role.title}
+                      hasTaskQuestions={taskQuestions.length > 0}
                       updateStage={updateStageWithIds}
                       deleteCandidate={deleteWithIds}
                       sendRejectionEmail={sendRejectionWithIds}
                       sendInterviewInviteEmail={sendInterviewInviteWithIds}
                       sendOfferEmail={sendOfferWithIds}
+                      sendTaskInviteEmail={sendTaskInviteWithIds}
                       convertToEmployee={convertToEmployeeWithIds}
                     />
                   );
@@ -1109,7 +1129,7 @@ function postAnswers(answers, timestamp) {
       ) : (
       <details className="rounded-card border border-border bg-paper">
         <summary className="cursor-pointer list-none px-5 py-3 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
-          Application questions {role.questions.length > 0 && `(${role.questions.length})`}
+          Application questions {applicationQuestions.length > 0 && `(${applicationQuestions.length})`}
         </summary>
         <div className="border-t border-border p-6">
           <p className="mb-4 text-sm text-slate">
@@ -1128,18 +1148,18 @@ function postAnswers(answers, timestamp) {
                   index={i}
                   siblingCount={ungroupedQuestions.length}
                   roleId={role.id}
-                  sections={role.questionSections}
+                  sections={applicationSections}
                 />
               ))}
             </div>
           )}
-          {role.questions.length === 0 && role.questionSections.length === 0 && (
+          {applicationQuestions.length === 0 && applicationSections.length === 0 && (
             <p className="mb-4 text-sm text-slate-light">No custom questions yet. Applicants will just submit name, email, and a CV link.</p>
           )}
 
-          {role.questionSections.length > 0 && (
+          {applicationSections.length > 0 && (
             <div className="mb-4 space-y-3">
-              {role.questionSections.map((section, si) => {
+              {applicationSections.map((section, si) => {
                 const sectionQuestions = questionsBySection.get(section.id) ?? [];
                 const renameWithIds = renameQuestionSection.bind(null, section.id, role.id);
                 const deleteSectionWithIds = deleteQuestionSection.bind(null, section.id, role.id);
@@ -1165,7 +1185,7 @@ function postAnswers(answers, timestamp) {
                             <input type="hidden" name="direction" value="down" />
                             <button
                               type="submit"
-                              disabled={si === role.questionSections.length - 1}
+                              disabled={si === applicationSections.length - 1}
                               aria-label="Move section down"
                               className="text-xs font-medium text-slate hover:text-ink disabled:opacity-30"
                             >
@@ -1205,7 +1225,7 @@ function postAnswers(answers, timestamp) {
                           index={i}
                           siblingCount={sectionQuestions.length}
                           roleId={role.id}
-                          sections={role.questionSections}
+                          sections={applicationSections}
                         />
                       ))}
                       {sectionQuestions.length === 0 && (
@@ -1243,8 +1263,8 @@ function postAnswers(answers, timestamp) {
                   ))}
                 </select>
               </div>
-              {role.questionSections.length > 0 && (
-                <SectionSelect id="sectionId" sections={role.questionSections} defaultValue="" />
+              {applicationSections.length > 0 && (
+                <SectionSelect id="sectionId" sections={applicationSections} defaultValue="" />
               )}
               <label className="flex items-center gap-2 pb-2 text-sm text-slate">
                 <input type="checkbox" name="required" defaultChecked className="rounded border-border" />
@@ -1262,6 +1282,163 @@ function postAnswers(answers, timestamp) {
         </div>
       </details>
       )}
+
+      <details className="rounded-card border border-border bg-paper">
+        <summary className="cursor-pointer list-none px-5 py-3 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+          Filtering task {taskQuestions.length > 0 && `(${taskQuestions.length})`}
+        </summary>
+        <div className="border-t border-border p-6">
+          <p className="mb-4 text-sm text-slate">
+            A separate, shorter form for filtering candidates after they&rsquo;ve applied -- a writing sample, a short
+            task, anything you want them to do before an interview. Once this has at least one question, moving a
+            candidate to &ldquo;Screening&rdquo; emails them a one-time link to fill it out; their answers show up on
+            their card like application answers do.
+          </p>
+
+          {ungroupedTaskQuestions.length > 0 && (
+            <div className="mb-4 space-y-2">
+              {ungroupedTaskQuestions.map((q, i) => (
+                <QuestionRow
+                  key={q.id}
+                  q={q}
+                  index={i}
+                  siblingCount={ungroupedTaskQuestions.length}
+                  roleId={role.id}
+                  sections={taskSections}
+                />
+              ))}
+            </div>
+          )}
+          {taskQuestions.length === 0 && taskSections.length === 0 && (
+            <p className="mb-4 text-sm text-slate-light">
+              No task questions yet -- candidates won&rsquo;t be sent anything when moved to Screening.
+            </p>
+          )}
+
+          {taskSections.length > 0 && (
+            <div className="mb-4 space-y-3">
+              {taskSections.map((section, si) => {
+                const sectionQuestions = taskQuestionsBySection.get(section.id) ?? [];
+                const renameWithIds = renameQuestionSection.bind(null, section.id, role.id);
+                const deleteSectionWithIds = deleteQuestionSection.bind(null, section.id, role.id);
+                const moveSectionWithIds = moveQuestionSection.bind(null, section.id, role.id);
+                return (
+                  <div key={section.id} className="rounded-btn border border-border bg-paper-2 p-3">
+                    <details>
+                      <summary className="flex cursor-pointer list-none flex-col gap-2 [&::-webkit-details-marker]:hidden sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                        <p className="text-sm font-semibold text-ink">{section.title}</p>
+                        <div className="flex shrink-0 flex-wrap items-center gap-3">
+                          <form action={moveSectionWithIds}>
+                            <input type="hidden" name="direction" value="up" />
+                            <button
+                              type="submit"
+                              disabled={si === 0}
+                              aria-label="Move section up"
+                              className="text-xs font-medium text-slate hover:text-ink disabled:opacity-30"
+                            >
+                              ↑
+                            </button>
+                          </form>
+                          <form action={moveSectionWithIds}>
+                            <input type="hidden" name="direction" value="down" />
+                            <button
+                              type="submit"
+                              disabled={si === taskSections.length - 1}
+                              aria-label="Move section down"
+                              className="text-xs font-medium text-slate hover:text-ink disabled:opacity-30"
+                            >
+                              ↓
+                            </button>
+                          </form>
+                          <span className="text-xs font-medium text-indigo">Rename</span>
+                          <form action={deleteSectionWithIds}>
+                            <button type="submit" className="text-xs font-medium text-slate hover:text-orange">
+                              Delete section
+                            </button>
+                          </form>
+                        </div>
+                      </summary>
+                      <form action={renameWithIds} className="mt-3 flex items-end gap-3 border-t border-border pt-3">
+                        <div className="flex-1">
+                          <label className={labelClass} htmlFor={`task-section-title-${section.id}`}>Section title</label>
+                          <input
+                            id={`task-section-title-${section.id}`}
+                            name="title"
+                            required
+                            defaultValue={section.title}
+                            className={inputClass}
+                          />
+                        </div>
+                        <button type="submit" className="rounded-btn border border-border px-3 py-2 text-xs font-medium text-slate hover:text-ink">
+                          Save
+                        </button>
+                      </form>
+                    </details>
+
+                    <div className="mt-3 space-y-2">
+                      {sectionQuestions.map((q, i) => (
+                        <QuestionRow
+                          key={q.id}
+                          q={q}
+                          index={i}
+                          siblingCount={sectionQuestions.length}
+                          roleId={role.id}
+                          sections={taskSections}
+                        />
+                      ))}
+                      {sectionQuestions.length === 0 && (
+                        <p className="text-xs text-slate-light">No questions in this section yet.</p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <form action={createTaskSectionWithId} className="mb-6 flex items-end gap-3 border-t border-border pt-4">
+            <div className="flex-1 max-w-xs">
+              <label className={labelClass} htmlFor="taskSectionTitle">New section</label>
+              <input id="taskSectionTitle" name="title" placeholder="e.g. Writing sample" className={inputClass} />
+            </div>
+            <button type="submit" className="rounded-btn border border-border px-3 py-2 text-xs font-medium text-slate hover:text-ink">
+              Add section
+            </button>
+          </form>
+
+          <form action={addTaskQuestionWithId} className="space-y-3 border-t border-border pt-4">
+            <p className="text-xs font-semibold uppercase tracking-widest text-slate-light">Add a question</p>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex-1 min-w-[200px]">
+                <label className={labelClass} htmlFor="taskLabel">Question</label>
+                <input id="taskLabel" name="label" required className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="taskType">Answer type</label>
+                <select id="taskType" name="type" defaultValue="SHORT_TEXT" className={inputClass}>
+                  {QUESTION_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+              {taskSections.length > 0 && (
+                <SectionSelect id="taskSectionId" sections={taskSections} defaultValue="" />
+              )}
+              <label className="flex items-center gap-2 pb-2 text-sm text-slate">
+                <input type="checkbox" name="required" defaultChecked className="rounded border-border" />
+                Required
+              </label>
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="taskOptions">
+                Choices (for multiple choice or checkboxes only, one per line)
+              </label>
+              <textarea id="taskOptions" name="options" rows={3} placeholder={"Option A\nOption B\nOption C"} className={inputClass} />
+            </div>
+            <button type="submit" className={buttonClass}>Add question</button>
+          </form>
+        </div>
+      </details>
     </div>
   );
 }

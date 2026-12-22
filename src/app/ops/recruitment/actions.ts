@@ -5,6 +5,7 @@ import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import type { QuestionFormType } from "@/generated/prisma/client";
 import { requireRole } from "@/lib/rbac";
 import { uniqueRoleSlug } from "@/lib/slug";
 import { generateShortCode } from "@/lib/short-code";
@@ -13,6 +14,7 @@ import {
   sendRejectionEmailCore,
   sendInterviewInviteEmailCore,
   sendOfferEmailCore,
+  sendTaskInviteEmailCore,
   autoSendStageEmail,
 } from "@/lib/candidate-emails";
 import { DEFAULT_ONBOARDING_TASKS, ONBOARDING_STEP_ORDER } from "@/lib/onboarding";
@@ -139,7 +141,7 @@ export async function cloneRole(roleId: string) {
     const sectionIdMap = new Map<string, string>();
     for (const section of source.questionSections) {
       const newSection = await tx.questionSection.create({
-        data: { openRoleId: newRole.id, title: section.title, order: section.order },
+        data: { openRoleId: newRole.id, formType: section.formType, title: section.title, order: section.order },
       });
       sectionIdMap.set(section.id, newSection.id);
     }
@@ -148,6 +150,7 @@ export async function cloneRole(roleId: string) {
       await tx.roleQuestion.create({
         data: {
           openRoleId: newRole.id,
+          formType: question.formType,
           sectionId: question.sectionId ? (sectionIdMap.get(question.sectionId) ?? null) : null,
           label: question.label,
           type: question.type,
@@ -528,16 +531,19 @@ function parseOptions(type: (typeof QUESTION_TYPES)[number], raw: string | undef
     .filter(Boolean);
 }
 
-async function nextQuestionOrder(roleId: string) {
+// Application questions and the post-application "task" questions share these two tables,
+// tagged by formType, so sibling lookups (ordering, "next order") must always be scoped to
+// the same formType -- otherwise the two question sets would interleave each other's order.
+async function nextQuestionOrder(roleId: string, formType: QuestionFormType) {
   const last = await db.roleQuestion.findFirst({
-    where: { openRoleId: roleId },
+    where: { openRoleId: roleId, formType },
     orderBy: { order: "desc" },
     select: { order: true },
   });
   return (last?.order ?? -1) + 1;
 }
 
-export async function addQuestion(roleId: string, formData: FormData) {
+export async function addQuestion(roleId: string, formType: QuestionFormType, formData: FormData) {
   await requireRole("MASY_OPS");
 
   const parsed = addQuestionSchema.safeParse({
@@ -554,12 +560,13 @@ export async function addQuestion(roleId: string, formData: FormData) {
   await db.roleQuestion.create({
     data: {
       openRoleId: roleId,
+      formType,
       label: parsed.data.label,
       type: parsed.data.type,
       required: parsed.data.required,
       options: parseOptions(parsed.data.type, parsed.data.options),
       sectionId: parsed.data.sectionId || null,
-      order: await nextQuestionOrder(roleId),
+      order: await nextQuestionOrder(roleId, formType),
     },
   });
 
@@ -620,11 +627,11 @@ export async function moveQuestion(questionId: string, roleId: string, formData:
   const direction = formData.get("direction");
   if (direction !== "up" && direction !== "down") throw new Error("Invalid direction");
 
-  const moving = await db.roleQuestion.findUnique({ where: { id: questionId }, select: { sectionId: true } });
+  const moving = await db.roleQuestion.findUnique({ where: { id: questionId }, select: { sectionId: true, formType: true } });
   if (!moving) return;
 
   const siblings = await db.roleQuestion.findMany({
-    where: { openRoleId: roleId, sectionId: moving.sectionId },
+    where: { openRoleId: roleId, sectionId: moving.sectionId, formType: moving.formType },
     orderBy: { order: "asc" },
     select: { id: true, order: true },
   });
@@ -647,16 +654,16 @@ const sectionTitleSchema = z.object({
   title: z.string().min(1, "Section title is required"),
 });
 
-async function nextSectionOrder(roleId: string) {
+async function nextSectionOrder(roleId: string, formType: QuestionFormType) {
   const last = await db.questionSection.findFirst({
-    where: { openRoleId: roleId },
+    where: { openRoleId: roleId, formType },
     orderBy: { order: "desc" },
     select: { order: true },
   });
   return (last?.order ?? -1) + 1;
 }
 
-export async function createQuestionSection(roleId: string, formData: FormData) {
+export async function createQuestionSection(roleId: string, formType: QuestionFormType, formData: FormData) {
   await requireRole("MASY_OPS");
 
   const parsed = sectionTitleSchema.safeParse({ title: formData.get("title") });
@@ -667,8 +674,9 @@ export async function createQuestionSection(roleId: string, formData: FormData) 
   await db.questionSection.create({
     data: {
       openRoleId: roleId,
+      formType,
       title: parsed.data.title,
-      order: await nextSectionOrder(roleId),
+      order: await nextSectionOrder(roleId, formType),
     },
   });
 
@@ -704,8 +712,11 @@ export async function moveQuestionSection(sectionId: string, roleId: string, for
   const direction = formData.get("direction");
   if (direction !== "up" && direction !== "down") throw new Error("Invalid direction");
 
+  const moving = await db.questionSection.findUnique({ where: { id: sectionId }, select: { formType: true } });
+  if (!moving) return;
+
   const sections = await db.questionSection.findMany({
-    where: { openRoleId: roleId },
+    where: { openRoleId: roleId, formType: moving.formType },
     orderBy: { order: "asc" },
     select: { id: true, order: true },
   });
@@ -764,7 +775,7 @@ export async function addSuggestedQuestions(roleId: string, questions: Suggested
   const parsed = suggestedQuestionsSchema.safeParse(questions);
   if (!parsed.success || parsed.data.length === 0) return;
 
-  const start = await nextQuestionOrder(roleId);
+  const start = await nextQuestionOrder(roleId, "APPLICATION");
 
   await db.roleQuestion.createMany({
     data: parsed.data.map((q, i) => ({
@@ -837,7 +848,13 @@ export async function updateCandidateStage(candidateId: string, roleId: string, 
 
   const before = await db.candidate.findUnique({
     where: { id: candidateId },
-    select: { email: true, rejectionEmailSentAt: true, interviewInviteSentAt: true, offerEmailSentAt: true },
+    select: {
+      email: true,
+      rejectionEmailSentAt: true,
+      interviewInviteSentAt: true,
+      offerEmailSentAt: true,
+      taskInviteSentAt: true,
+    },
   });
 
   await db.candidate.update({ where: { id: candidateId }, data: { stage: stage.data } });
@@ -1086,6 +1103,13 @@ export async function sendCandidateInterviewInviteEmail(candidateId: string, rol
 export async function sendCandidateOfferEmail(candidateId: string, roleId: string) {
   const session = await requireRole("MASY_OPS");
   await sendOfferEmailCore(candidateId, session.user.id);
+  revalidatePath(`/ops/recruitment/${roleId}`);
+  revalidatePath(`/ops/applicants/${candidateId}`);
+}
+
+export async function sendCandidateTaskInviteEmail(candidateId: string, roleId: string) {
+  const session = await requireRole("MASY_OPS");
+  await sendTaskInviteEmailCore(candidateId, session.user.id);
   revalidatePath(`/ops/recruitment/${roleId}`);
   revalidatePath(`/ops/applicants/${candidateId}`);
 }

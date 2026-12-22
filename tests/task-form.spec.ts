@@ -1,0 +1,97 @@
+import { test, expect } from "@playwright/test";
+import { OPS_LOGIN, findSeededRole, cleanupZzTestCandidates, pool } from "./helpers";
+
+async function cleanupZzTestTaskQuestions(roleId: string) {
+  await pool.query(
+    `DELETE FROM "RoleQuestion" WHERE "openRoleId" = $1 AND "formType" = 'TASK' AND label LIKE 'ZZTEST%'`,
+    [roleId],
+  );
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(OPS_LOGIN.email);
+  await page.getByLabel("Password", { exact: true }).fill(OPS_LOGIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(/\/ops\/overview/);
+});
+
+test("filtering task: Ops sets it up, moving to Screening sends it, candidate submits it, answers show up", async ({
+  page,
+  context,
+}) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+
+  // Add a question to the "Filtering task" form -- a separate set from "Application questions".
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+  await page.locator("#taskLabel").fill("ZZTEST Task Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Question")).toBeVisible();
+
+  // Add a candidate with an email, then move them to Screening -- that should auto-send the
+  // task invite (checked via the DB; RESEND_API_KEY isn't set in this sandbox, so the send
+  // itself no-ops, but the token/sentAt bookkeeping still happens exactly as it would in prod).
+  await page.getByText("+ Add a candidate manually").click();
+  await page.getByLabel("Name").fill("ZZTEST Task Candidate");
+  await page.getByLabel("Email (optional)").fill("zztest-task@example.com");
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  await expect(page.getByRole("button", { name: "ZZTEST Task Candidate" })).toBeVisible();
+
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM "Candidate" WHERE "openRoleId" = $1 AND name = $2`,
+    [role.id, "ZZTEST Task Candidate"],
+  );
+  const candidateId = rows[0].id;
+
+  await page.locator(`#candidate-${candidateId}`).locator('select[name="stage"]').selectOption("SCREENING");
+  await page.waitForLoadState("networkidle");
+
+  const afterMove = await pool.query<{ taskToken: string | null; taskInviteSentAt: Date | null }>(
+    `SELECT "taskToken", "taskInviteSentAt" FROM "Candidate" WHERE id = $1`,
+    [candidateId],
+  );
+  expect(afterMove.rows[0].taskToken).not.toBeNull();
+  expect(afterMove.rows[0].taskInviteSentAt).not.toBeNull();
+  const taskToken = afterMove.rows[0].taskToken!;
+
+  // The card shows the invite was sent, and the role page's own Screening column surfaces it too.
+  await expect(page.locator(`#candidate-${candidateId}`).getByText("Resend task invite")).toBeVisible();
+  await expect(page.locator(`#candidate-${candidateId}`).getByText("Not submitted yet")).toBeVisible();
+
+  // Candidate follows the link (a fresh, unauthenticated browser context -- this is a public page).
+  const candidatePage = await context.newPage();
+  await candidatePage.goto(`/task/${taskToken}`);
+  await expect(candidatePage.getByText("ZZTEST Task Question")).toBeVisible();
+  await candidatePage.locator('textarea[name^="answer_"], input[name^="answer_"]').first().fill("My task answer");
+  await candidatePage.getByRole("button", { name: "Submit" }).click();
+  await expect(candidatePage.getByText("Task submitted")).toBeVisible();
+
+  const answer = await pool.query<{ value: string }>(
+    `SELECT ca.value FROM "CandidateAnswer" ca
+     JOIN "RoleQuestion" rq ON rq.id = ca."roleQuestionId"
+     WHERE ca."candidateId" = $1 AND rq.label = 'ZZTEST Task Question'`,
+    [candidateId],
+  );
+  expect(answer.rows).toHaveLength(1);
+  expect(answer.rows[0].value).toBe("My task answer");
+
+  // Visiting the link again shows the "already submitted" state rather than the form again.
+  await candidatePage.goto(`/task/${taskToken}`);
+  await expect(candidatePage.getByText(/already submitted/)).toBeVisible();
+  await candidatePage.close();
+
+  // Back in Ops, the card now shows it was submitted, and the answer shows up on the candidate.
+  await page.reload();
+  await expect(page.locator(`#candidate-${candidateId}`).getByText("Submitted", { exact: true })).toBeVisible();
+  await page.locator(`#candidate-${candidateId}`).getByRole("button", { name: "ZZTEST Task Candidate" }).click();
+  await expect(page.getByText("Filtering task answers")).toBeVisible();
+  await expect(page.getByText("My task answer")).toBeVisible();
+
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+});

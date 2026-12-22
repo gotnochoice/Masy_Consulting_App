@@ -17,7 +17,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const role = await db.openRole.findUnique({
     where: { id },
     include: {
-      questions: { orderBy: { order: "asc" } },
+      // CSV export is the application form's columns -- filtering task answers (a separate,
+      // later step) aren't part of this export.
+      questions: { where: { formType: "APPLICATION" }, orderBy: { order: "asc" } },
       candidates: {
         orderBy: { createdAt: "desc" },
         select: {

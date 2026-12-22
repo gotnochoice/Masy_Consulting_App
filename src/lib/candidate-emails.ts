@@ -1,6 +1,8 @@
+import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
+import { getOrigin } from "@/lib/url";
 import { sendNotification } from "@/lib/email";
-import { rejectionEmail, interviewInviteEmail, offerEmail } from "@/lib/candidate-email-templates";
+import { rejectionEmail, interviewInviteEmail, offerEmail, taskInviteEmail } from "@/lib/candidate-email-templates";
 
 export async function loadCandidateForEmail(candidateId: string) {
   const candidate = await db.candidate.findUnique({
@@ -53,6 +55,34 @@ export async function sendOfferEmailCore(candidateId: string, actorId: string) {
   });
 }
 
+// Only sends if the role actually has a filtering task set up -- otherwise there's nothing
+// to put in the link, so this is a silent no-op rather than mailing a candidate an empty form.
+export async function sendTaskInviteEmailCore(candidateId: string, actorId: string) {
+  const candidate = await loadCandidateForEmail(candidateId);
+
+  const taskQuestionCount = await db.roleQuestion.count({
+    where: { openRoleId: candidate.openRoleId, formType: "TASK" },
+  });
+  if (taskQuestionCount === 0) return;
+
+  const token = candidate.taskToken ?? randomBytes(24).toString("hex");
+  const origin = await getOrigin();
+  const { subject, body } = taskInviteEmail(
+    candidate.name,
+    candidate.openRole.title,
+    candidate.openRole.clientOrg.name,
+    `${origin}/task/${token}`,
+  );
+  await sendNotification(candidate.email!, subject, body);
+  await db.candidate.update({
+    where: { id: candidateId },
+    data: { taskToken: token, taskInviteSentAt: new Date() },
+  });
+  await db.auditLog.create({
+    data: { actorId, action: "candidate.send_task_invite", targetType: "Candidate", targetId: candidateId },
+  });
+}
+
 // Shared by both the Ops and Client stage-change actions so a candidate gets the matching
 // email automatically on the FIRST time they reach that stage, regardless of who moved them.
 // Re-entering a stage later never re-sends -- that stays a manual "Resend" from the card.
@@ -61,12 +91,20 @@ export async function autoSendStageEmail(
   candidateId: string,
   actorId: string,
   stage: string,
-  before: { email: string | null; rejectionEmailSentAt: Date | null; interviewInviteSentAt: Date | null; offerEmailSentAt: Date | null } | null,
+  before: {
+    email: string | null;
+    rejectionEmailSentAt: Date | null;
+    interviewInviteSentAt: Date | null;
+    offerEmailSentAt: Date | null;
+    taskInviteSentAt: Date | null;
+  } | null,
 ) {
   if (!before?.email) return;
   try {
     if (stage === "REJECTED" && !before.rejectionEmailSentAt) {
       await sendRejectionEmailCore(candidateId, actorId);
+    } else if (stage === "SCREENING" && !before.taskInviteSentAt) {
+      await sendTaskInviteEmailCore(candidateId, actorId);
     } else if (stage === "INTERVIEWING" && !before.interviewInviteSentAt) {
       await sendInterviewInviteEmailCore(candidateId, actorId);
     } else if (stage === "OFFER" && !before.offerEmailSentAt) {
