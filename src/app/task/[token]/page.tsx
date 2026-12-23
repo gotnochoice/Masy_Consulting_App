@@ -11,7 +11,11 @@ export default async function TaskPage({ params }: { params: Promise<{ token: st
     where: { taskToken: token },
     include: {
       openRole: {
-        include: { clientOrg: true, questions: { where: { formType: "TASK" }, orderBy: { order: "asc" } } },
+        include: {
+          clientOrg: true,
+          questions: { where: { formType: "TASK" }, orderBy: { order: "asc" } },
+          questionSections: { where: { formType: "TASK" }, orderBy: { order: "asc" } },
+        },
       },
     },
   });
@@ -46,6 +50,7 @@ export default async function TaskPage({ params }: { params: Promise<{ token: st
               <TaskForm
                 action={submitWithToken}
                 questions={candidate.openRole.questions}
+                questionSections={candidate.openRole.questionSections}
                 roleTitle={candidate.openRole.title}
                 companyName={candidate.openRole.clientOrg.name}
                 storageKey={token}

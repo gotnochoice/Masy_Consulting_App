@@ -6,6 +6,36 @@ export const taskInputClass =
 export const taskButtonClass =
   "rounded-btn bg-indigo px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-light disabled:cursor-not-allowed disabled:opacity-50";
 
+export type TaskQuestionGroup = {
+  key: string;
+  heading: string | null;
+  items: { q: RoleQuestion; index: number }[];
+};
+
+// Mirrors how the public application form groups its own questions: anything ungrouped shows
+// first, then each named section in order -- except numbering runs straight through the whole
+// form (not restarting per section), since "question 6 of 9" is what the candidate actually
+// experiences filling it out top to bottom.
+export function groupTaskQuestions(
+  questions: RoleQuestion[],
+  sections: { id: string; title: string }[],
+): TaskQuestionGroup[] {
+  const ungrouped = questions.filter((q) => !q.sectionId);
+  const bySection = sections
+    .map((section) => ({ section, items: questions.filter((q) => q.sectionId === section.id) }))
+    .filter((s) => s.items.length > 0);
+
+  let i = 0;
+  const groups: TaskQuestionGroup[] = [];
+  if (ungrouped.length > 0) {
+    groups.push({ key: "ungrouped", heading: null, items: ungrouped.map((q) => ({ q, index: i++ })) });
+  }
+  for (const { section, items } of bySection) {
+    groups.push({ key: section.id, heading: section.title, items: items.map((q) => ({ q, index: i++ })) });
+  }
+  return groups;
+}
+
 // Each task question can now be a full multi-paragraph brief (not just a short label), so it
 // gets its own card with real room to breathe, a number badge for scannability when there are
 // several, and a clear visual break between "the question" and "where you answer it" -- a flat
@@ -17,14 +47,20 @@ export function TaskQuestionField({ q, index }: { q: RoleQuestion; index: number
         <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-tint text-xs font-bold text-indigo">
           {index + 1}
         </span>
-        <label className="whitespace-pre-line text-base font-semibold leading-relaxed text-ink" htmlFor={`answer_${q.id}`}>
-          {q.label}
-        </label>
+        <div className="flex-1">
+          <label className="whitespace-pre-line text-base font-semibold leading-relaxed text-ink" htmlFor={`answer_${q.id}`}>
+            {q.label}
+          </label>
+          <span
+            className={`mt-1.5 inline-block rounded-btn px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
+              q.required ? "bg-orange/10 text-orange" : "bg-paper-2 text-slate-light"
+            }`}
+          >
+            {q.required ? "Required" : "Optional"}
+          </span>
+        </div>
       </div>
-      <div className="pl-9">
-        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-light">
-          {q.required ? "Required" : "Optional"}
-        </p>
+      <div className="mt-3 pl-9">
         {q.type === "LONG_TEXT" ? (
           <textarea id={`answer_${q.id}`} name={`answer_${q.id}`} required={q.required} rows={5} className={taskInputClass} />
         ) : q.type === "MULTIPLE_CHOICE" ? (

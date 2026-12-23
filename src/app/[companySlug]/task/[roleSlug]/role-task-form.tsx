@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import type { RoleQuestion } from "@/generated/prisma/client";
-import { TaskQuestionField, taskButtonClass } from "@/components/task-question-field";
+import { TaskQuestionField, taskButtonClass, groupTaskQuestions } from "@/components/task-question-field";
 import { TaskDeadlineCountdown } from "@/components/task-deadline-countdown";
 import type { RoleTaskSubmitState } from "./actions";
 
@@ -14,12 +14,14 @@ const labelClass = "mb-1.5 block text-sm font-medium text-ink";
 export function RoleTaskForm({
   action,
   questions,
+  questionSections,
   roleTitle,
   companyName,
   storageKey,
 }: {
   action: (prevState: RoleTaskSubmitState, formData: FormData) => Promise<RoleTaskSubmitState>;
   questions: RoleQuestion[];
+  questionSections: { id: string; title: string }[];
   roleTitle: string;
   companyName: string;
   storageKey: string;
@@ -70,9 +72,16 @@ export function RoleTaskForm({
               </div>
             </div>
 
-            <div className="space-y-4 border-t border-border pt-6">
-              {questions.map((q, i) => (
-                <TaskQuestionField key={q.id} q={q} index={i} />
+            <div className="space-y-6 border-t border-border pt-6">
+              {groupTaskQuestions(questions, questionSections).map((group) => (
+                <div key={group.key} className="space-y-4">
+                  {group.heading && (
+                    <p className="text-xs font-semibold uppercase tracking-widest text-slate-light">{group.heading}</p>
+                  )}
+                  {group.items.map(({ q, index }) => (
+                    <TaskQuestionField key={q.id} q={q} index={index} />
+                  ))}
+                </div>
               ))}
             </div>
 

@@ -16,6 +16,7 @@ export default async function RoleTaskPage({
     include: {
       clientOrg: true,
       questions: { where: { formType: "TASK" }, orderBy: { order: "asc" } },
+      questionSections: { where: { formType: "TASK" }, orderBy: { order: "asc" } },
     },
   });
   if (!role) notFound();
@@ -43,6 +44,7 @@ export default async function RoleTaskPage({
               <RoleTaskForm
                 action={submitWithSlugs}
                 questions={role.questions}
+                questionSections={role.questionSections}
                 roleTitle={role.title}
                 companyName={role.clientOrg.name}
                 storageKey={`${companySlug}/${roleSlug}`}

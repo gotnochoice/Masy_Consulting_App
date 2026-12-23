@@ -8,6 +8,15 @@ async function cleanupZzTestTaskQuestions(roleId: string) {
   );
 }
 
+// Questions in a deleted section fall back to ungrouped rather than being deleted (DB
+// onDelete: SetNull), so questions must be cleaned up before the section they're grouped under.
+async function cleanupZzTestTaskSections(roleId: string) {
+  await pool.query(
+    `DELETE FROM "QuestionSection" WHERE "openRoleId" = $1 AND "formType" = 'TASK' AND title LIKE 'ZZTEST%'`,
+    [roleId],
+  );
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill(OPS_LOGIN.email);
@@ -320,4 +329,48 @@ test("shareable task link: shows a live countdown, and the window expires after 
 
   await cleanupZzTestCandidates(role.id);
   await cleanupZzTestTaskQuestions(role.id);
+});
+
+test("shareable task link groups questions by section, same as the application form does", async ({ page }) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+  await cleanupZzTestTaskSections(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+
+  await page.locator("#taskSectionTitle").fill("ZZTEST Task Section");
+  await taskSection.getByRole("button", { name: "Add section" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Section").first()).toBeVisible();
+
+  // One ungrouped question, and one inside the new section.
+  await page.locator("#taskLabel").fill("ZZTEST Ungrouped Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Ungrouped Question").first()).toBeVisible();
+
+  await page.locator("#taskLabel").fill("ZZTEST Grouped Question");
+  await page.locator("#taskSectionId").selectOption({ label: "ZZTEST Task Section" });
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Grouped Question").first()).toBeVisible();
+
+  await page.goto(`/${role.companySlug}/task/${role.slug}`);
+  await expect(page.getByText("ZZTEST Task Section")).toBeVisible();
+  await expect(page.getByText("ZZTEST Ungrouped Question")).toBeVisible();
+  await expect(page.getByText("ZZTEST Grouped Question")).toBeVisible();
+
+  // The grouped question's heading should actually come after the section label in the DOM,
+  // not just appear somewhere on the page -- loosely checks the grouping rendered correctly.
+  // Lowercased because the section heading is styled with CSS text-transform: uppercase, which
+  // `innerText` reflects (unlike Playwright's own text-matching locators).
+  const bodyText = (await page.locator("body").innerText()).toLowerCase();
+  const sectionIndex = bodyText.indexOf("zztest task section");
+  const groupedIndex = bodyText.indexOf("zztest grouped question");
+  expect(sectionIndex).toBeGreaterThan(-1);
+  expect(groupedIndex).toBeGreaterThan(sectionIndex);
+
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+  await cleanupZzTestTaskSections(role.id);
 });
