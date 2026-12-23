@@ -18,6 +18,7 @@ import {
   updateRoleStage,
   addCandidate,
   updateCandidateStage,
+  moveAllAppliedToScreening,
   toggleAcceptingApplications,
   updateRoleTitle,
   updateRoleCompany,
@@ -122,7 +123,7 @@ function QuestionRow({
     <details className="rounded-btn border border-border px-3 py-2">
       <summary className="flex cursor-pointer list-none flex-col gap-2 [&::-webkit-details-marker]:hidden sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div>
-          <p className="text-sm text-ink">{q.label}</p>
+          <p className="whitespace-pre-line text-sm text-ink">{q.label}</p>
           <p className="text-xs text-slate-light">
             {QUESTION_TYPE_OPTIONS.find((o) => o.value === q.type)?.label} · {q.required ? "required" : "optional"}
             {(q.type === "MULTIPLE_CHOICE" || q.type === "CHECKBOXES") && q.options.length > 0 && ` · ${q.options.join(", ")}`}
@@ -165,7 +166,7 @@ function QuestionRow({
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1 min-w-[200px]">
             <label className={labelClass} htmlFor={`label-${q.id}`}>Question</label>
-            <input id={`label-${q.id}`} name="label" required defaultValue={q.label} className={inputClass} />
+            <textarea id={`label-${q.id}`} name="label" required rows={2} defaultValue={q.label} className={inputClass} />
           </div>
           <div>
             <label className={labelClass} htmlFor={`type-${q.id}`}>Answer type</label>
@@ -507,6 +508,7 @@ function postAnswers(answers, timestamp) {
   const createTaskSectionWithId = createQuestionSection.bind(null, role.id, "TASK");
   const clearAllWithId = clearAllCandidates.bind(null, role.id);
   const removeDuplicatesWithId = removeDuplicateCandidates.bind(null, role.id);
+  const moveAllToScreeningWithId = moveAllAppliedToScreening.bind(null, role.id);
 
   // Mirrors removeDuplicateCandidates' own grouping logic (GOOGLE_FORM only -- see the
   // comment there), purely to show an accurate count before anyone clicks the button.
@@ -575,6 +577,7 @@ function postAnswers(answers, timestamp) {
 
   const totalCandidateCount = allCandidatesLite.length;
   const unscoredAppliedCount = allCandidatesLite.filter((c) => c.stage === "APPLIED" && c.aiScore === null).length;
+  const appliedCount = stageTotalCounts.get("APPLIED") ?? 0;
 
   return (
     <div className="space-y-8">
@@ -610,6 +613,15 @@ function postAnswers(answers, timestamp) {
           <h2 className="text-sm font-semibold text-ink">Pipeline</h2>
           <div className="flex items-center gap-3">
             <RankCandidatesPanel roleId={role.id} unscoredCount={unscoredAppliedCount} />
+            {taskQuestions.length > 0 && appliedCount > 0 && (
+              <ConfirmSubmitButton
+                action={moveAllToScreeningWithId}
+                confirmMessage={`Move all ${appliedCount} applicant(s) still in "Applied" to "Screening"? Anyone with an email on file who hasn't already been sent the filtering task will get it automatically, same as moving them one at a time.`}
+                className="text-xs font-medium text-indigo hover:text-indigo-light"
+              >
+                Move all {appliedCount} applied to Screening
+              </ConfirmSubmitButton>
+            )}
             {duplicateCandidateCount > 0 && (
               <ConfirmSubmitButton
                 action={removeDuplicatesWithId}
@@ -1259,7 +1271,7 @@ function postAnswers(answers, timestamp) {
             <div className="flex flex-wrap items-end gap-3">
               <div className="flex-1 min-w-[200px]">
                 <label className={labelClass} htmlFor="label">Question</label>
-                <input id="label" name="label" required className={inputClass} />
+                <textarea id="label" name="label" required rows={2} className={inputClass} />
               </div>
               <div>
                 <label className={labelClass} htmlFor="type">Answer type</label>
@@ -1432,7 +1444,7 @@ function postAnswers(answers, timestamp) {
             <div className="flex flex-wrap items-end gap-3">
               <div className="flex-1 min-w-[200px]">
                 <label className={labelClass} htmlFor="taskLabel">Question</label>
-                <input id="taskLabel" name="label" required className={inputClass} />
+                <textarea id="taskLabel" name="label" required rows={4} placeholder="You can write a full brief here, across several paragraphs if you need to." className={inputClass} />
               </div>
               <div>
                 <label className={labelClass} htmlFor="taskType">Answer type</label>

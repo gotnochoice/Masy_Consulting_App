@@ -865,6 +865,38 @@ export async function updateCandidateStage(candidateId: string, roleId: string, 
   revalidatePath(`/ops/applicants/${candidateId}`);
 }
 
+// For when Ops wants everyone who's applied to try the filtering task, not just whoever they
+// get around to clicking into one at a time -- same per-candidate logic as updateCandidateStage
+// above (so the auto-send-once-ever guard still applies), just looped over everyone still "Applied".
+export async function moveAllAppliedToScreening(roleId: string) {
+  const session = await requireRole("MASY_OPS");
+
+  const candidates = await db.candidate.findMany({
+    where: { openRoleId: roleId, stage: "APPLIED" },
+    select: {
+      id: true,
+      email: true,
+      rejectionEmailSentAt: true,
+      interviewInviteSentAt: true,
+      offerEmailSentAt: true,
+      taskInviteSentAt: true,
+    },
+  });
+  if (candidates.length === 0) return;
+
+  await db.candidate.updateMany({
+    where: { id: { in: candidates.map((c) => c.id) } },
+    data: { stage: "SCREENING" },
+  });
+
+  for (const candidate of candidates) {
+    await autoSendStageEmail(candidate.id, session.user.id, "SCREENING", candidate);
+  }
+
+  revalidatePath(`/ops/recruitment/${roleId}`);
+  revalidatePath("/ops/applicants");
+}
+
 export async function deleteCandidate(candidateId: string, roleId: string) {
   await requireRole("MASY_OPS");
 

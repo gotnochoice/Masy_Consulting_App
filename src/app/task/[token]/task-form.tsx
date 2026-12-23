@@ -8,7 +8,7 @@ import type { TaskSubmitState } from "./actions";
 
 const inputClass =
   "w-full rounded-btn border border-border bg-paper px-3.5 py-2.5 text-sm text-ink transition-shadow focus:border-indigo focus:outline-none focus:ring-4 focus:ring-indigo-tint";
-const labelClass = "mb-1.5 block text-sm font-medium text-ink";
+const labelClass = "mb-1.5 block whitespace-pre-line text-sm font-medium text-ink";
 const buttonClass =
   "rounded-btn bg-indigo px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-light disabled:cursor-not-allowed disabled:opacity-50";
 

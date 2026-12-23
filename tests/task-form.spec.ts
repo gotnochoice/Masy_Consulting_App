@@ -31,7 +31,7 @@ test("filtering task: Ops sets it up, moving to Screening sends it, candidate su
   await taskSection.locator("summary").click();
   await page.locator("#taskLabel").fill("ZZTEST Task Question");
   await taskSection.getByRole("button", { name: "Add question" }).click();
-  await expect(taskSection.getByText("ZZTEST Task Question")).toBeVisible();
+  await expect(taskSection.getByText("ZZTEST Task Question").first()).toBeVisible();
 
   // Add a candidate with an email, then move them to Screening -- that should auto-send the
   // task invite (checked via the DB; RESEND_API_KEY isn't set in this sandbox, so the send
@@ -107,7 +107,7 @@ test("filtering task: Ops can grab the link themselves for a candidate with no e
   await taskSection.locator("summary").click();
   await page.locator("#taskLabel").fill("ZZTEST Task Question");
   await taskSection.getByRole("button", { name: "Add question" }).click();
-  await expect(taskSection.getByText("ZZTEST Task Question")).toBeVisible();
+  await expect(taskSection.getByText("ZZTEST Task Question").first()).toBeVisible();
 
   // No email on file -- the automated invite can't be sent, but the link should still be
   // gettable for Ops to paste into a WhatsApp message or wherever else they reach this candidate.
@@ -140,6 +140,73 @@ test("filtering task: Ops can grab the link themselves for a candidate with no e
   await cleanupZzTestTaskQuestions(role.id);
 });
 
+test("Ops can move every still-Applied candidate to Screening in one go", async ({ page }) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+  await page.locator("#taskLabel").fill("ZZTEST Task Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Question").first()).toBeVisible();
+
+  await page.getByText("+ Add a candidate manually").click();
+  await page.getByLabel("Name").fill("ZZTEST Bulk With Email");
+  await page.getByLabel("Email (optional)").fill("zztest-bulk-email@example.com");
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  await expect(page.getByRole("button", { name: "ZZTEST Bulk With Email" })).toBeVisible();
+
+  // The "+ Add a candidate manually" details block is already open from the add above --
+  // clicking it again would toggle it closed instead of opening it.
+  await page.getByLabel("Name").fill("ZZTEST Bulk No Email");
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  await expect(page.getByRole("button", { name: "ZZTEST Bulk No Email" })).toBeVisible();
+
+  // This moves EVERY still-Applied candidate for the role, seeded ones included -- snapshot
+  // what else that is before clicking, so it can all be put back afterward (stage, and the
+  // task-invite bookkeeping the bulk move would also set) instead of left shuffled.
+  const otherApplied = await pool.query<{ id: string; stage: string; taskInviteSentAt: Date | null; taskToken: string | null }>(
+    `SELECT id, stage, "taskInviteSentAt", "taskToken" FROM "Candidate"
+     WHERE "openRoleId" = $1 AND stage = 'APPLIED' AND name NOT LIKE 'ZZTEST%'`,
+    [role.id],
+  );
+
+  // Everything from here on touches real, shared seed data (every other still-Applied
+  // candidate gets moved too) -- restoring it in `finally` means a failed assertion below
+  // can't leave it shuffled for every other test that relies on the seed being as-seeded.
+  try {
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: /^Move all \d+ applied to Screening$/ }).click();
+    // The button only shows while there's still someone Applied -- its disappearance means
+    // the bulk move (and the page's revalidation) has actually gone through, not just clicked.
+    await expect(page.getByRole("button", { name: /^Move all \d+ applied to Screening$/ })).not.toBeVisible();
+
+    const { rows } = await pool.query<{ name: string; stage: string; taskInviteSentAt: Date | null }>(
+      `SELECT name, stage, "taskInviteSentAt" FROM "Candidate"
+       WHERE "openRoleId" = $1 AND name IN ('ZZTEST Bulk With Email', 'ZZTEST Bulk No Email')`,
+      [role.id],
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.stage).toBe("SCREENING");
+    }
+    expect(rows.find((r) => r.name === "ZZTEST Bulk With Email")!.taskInviteSentAt).not.toBeNull();
+    expect(rows.find((r) => r.name === "ZZTEST Bulk No Email")!.taskInviteSentAt).toBeNull();
+  } finally {
+    for (const r of otherApplied.rows) {
+      await pool.query(
+        `UPDATE "Candidate" SET stage = $2, "taskInviteSentAt" = $3, "taskToken" = $4 WHERE id = $1`,
+        [r.id, r.stage, r.taskInviteSentAt, r.taskToken],
+      );
+    }
+    await cleanupZzTestCandidates(role.id);
+    await cleanupZzTestTaskQuestions(role.id);
+  }
+});
+
 test("shareable task link: a new visitor creates a candidate, an existing applicant's email attaches instead", async ({
   page,
   context,
@@ -154,7 +221,7 @@ test("shareable task link: a new visitor creates a candidate, an existing applic
   await taskSection.locator("summary").click();
   await page.locator("#taskLabel").fill("ZZTEST Task Question");
   await taskSection.getByRole("button", { name: "Add question" }).click();
-  await expect(taskSection.getByText("ZZTEST Task Question")).toBeVisible();
+  await expect(taskSection.getByText("ZZTEST Task Question").first()).toBeVisible();
 
   // An existing applicant, added before this test, who never went near the task flow yet.
   await page.getByText("+ Add a candidate manually").click();
