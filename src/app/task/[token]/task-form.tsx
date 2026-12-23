@@ -3,83 +3,22 @@
 import { useActionState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import type { RoleQuestion } from "@/generated/prisma/client";
-import { MAX_PHOTO_FILE_LABEL } from "@/lib/photo";
+import { TaskQuestionField, taskButtonClass } from "@/components/task-question-field";
+import { TaskDeadlineCountdown } from "@/components/task-deadline-countdown";
 import type { TaskSubmitState } from "./actions";
-
-const inputClass =
-  "w-full rounded-btn border border-border bg-paper px-3.5 py-2.5 text-sm text-ink transition-shadow focus:border-indigo focus:outline-none focus:ring-4 focus:ring-indigo-tint";
-const labelClass = "mb-1.5 block whitespace-pre-line text-sm font-medium text-ink";
-const buttonClass =
-  "rounded-btn bg-indigo px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-light disabled:cursor-not-allowed disabled:opacity-50";
-
-function QuestionField({ q }: { q: RoleQuestion }) {
-  return (
-    <div>
-      <label className={labelClass} htmlFor={`answer_${q.id}`}>
-        {q.label}
-        {!q.required && <span className="text-slate-light"> (optional)</span>}
-      </label>
-      {q.type === "LONG_TEXT" ? (
-        <textarea id={`answer_${q.id}`} name={`answer_${q.id}`} required={q.required} rows={5} className={inputClass} />
-      ) : q.type === "MULTIPLE_CHOICE" ? (
-        <div className="space-y-2">
-          {q.options.map((opt) => (
-            <label
-              key={opt}
-              className="flex cursor-pointer items-center gap-3 rounded-btn border border-border px-3.5 py-2.5 text-sm text-ink transition-colors has-[:checked]:border-indigo has-[:checked]:bg-indigo-tint has-[:hover]:border-indigo/40"
-            >
-              <input type="radio" name={`answer_${q.id}`} value={opt} required={q.required} className="h-4 w-4 shrink-0 accent-indigo" />
-              {opt}
-            </label>
-          ))}
-        </div>
-      ) : q.type === "CHECKBOXES" ? (
-        <div className="space-y-2">
-          {q.options.map((opt) => (
-            <label
-              key={opt}
-              className="flex cursor-pointer items-center gap-3 rounded-btn border border-border px-3.5 py-2.5 text-sm text-ink transition-colors has-[:checked]:border-indigo has-[:checked]:bg-indigo-tint has-[:hover]:border-indigo/40"
-            >
-              <input type="checkbox" name={`answer_${q.id}`} value={opt} className="h-4 w-4 shrink-0 rounded accent-indigo" />
-              {opt}
-            </label>
-          ))}
-        </div>
-      ) : q.type === "PHOTO" ? (
-        <div>
-          <input
-            id={`answer_${q.id}`}
-            name={`answer_${q.id}`}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            required={q.required}
-            className={`${inputClass} file:mr-3 file:rounded-btn file:border-0 file:bg-indigo-tint file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-indigo`}
-          />
-          <p className="mt-1 text-xs text-slate-light">JPG, PNG, or WEBP, up to {MAX_PHOTO_FILE_LABEL}.</p>
-        </div>
-      ) : (
-        <input
-          id={`answer_${q.id}`}
-          name={`answer_${q.id}`}
-          type={q.type === "LINK" ? "url" : "text"}
-          required={q.required}
-          className={inputClass}
-        />
-      )}
-    </div>
-  );
-}
 
 export function TaskForm({
   action,
   questions,
   roleTitle,
   companyName,
+  storageKey,
 }: {
   action: (prevState: TaskSubmitState, formData: FormData) => Promise<TaskSubmitState>;
   questions: RoleQuestion[];
   roleTitle: string;
   companyName: string;
+  storageKey: string;
 }) {
   const [state, formAction, isPending] = useActionState<TaskSubmitState, FormData>(action, {});
 
@@ -98,24 +37,37 @@ export function TaskForm({
   }
 
   return (
-    <form action={formAction} className="space-y-6">
-      <div className="hidden" aria-hidden="true">
-        <input id="hp_gate" name="hp_gate" type="text" tabIndex={-1} autoComplete="off" />
-      </div>
+    <TaskDeadlineCountdown storageKey={storageKey}>
+      {({ expired }) =>
+        expired ? (
+          <p className="text-sm text-slate">
+            This task&rsquo;s window has passed. If you&rsquo;d still like to submit it, let us know and we can reopen
+            it for you.
+          </p>
+        ) : (
+          <form action={formAction} className="space-y-6">
+            <div className="hidden" aria-hidden="true">
+              <input id="hp_gate" name="hp_gate" type="text" tabIndex={-1} autoComplete="off" />
+            </div>
 
-      <div className="space-y-5">
-        {questions.map((q) => (
-          <QuestionField key={q.id} q={q} />
-        ))}
-      </div>
+            <div className="space-y-4">
+              {questions.map((q, i) => (
+                <TaskQuestionField key={q.id} q={q} index={i} />
+              ))}
+            </div>
 
-      {state.error && (
-        <p className="rounded-btn border border-orange/30 bg-orange/5 px-3.5 py-2.5 text-sm text-orange">{state.error}</p>
-      )}
+            {state.error && (
+              <p className="rounded-btn border border-orange/30 bg-orange/5 px-3.5 py-2.5 text-sm text-orange">
+                {state.error}
+              </p>
+            )}
 
-      <button type="submit" disabled={isPending} className={`w-full ${buttonClass}`}>
-        {isPending ? "Submitting..." : "Submit"}
-      </button>
-    </form>
+            <button type="submit" disabled={isPending} className={`w-full ${taskButtonClass}`}>
+              {isPending ? "Submitting..." : "Submit"}
+            </button>
+          </form>
+        )
+      }
+    </TaskDeadlineCountdown>
   );
 }

@@ -291,3 +291,33 @@ test("shareable task link: a new visitor creates a candidate, an existing applic
   await cleanupZzTestCandidates(role.id);
   await cleanupZzTestTaskQuestions(role.id);
 });
+
+test("shareable task link: shows a live countdown, and the window expires after 48 hours", async ({ page }) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+  await page.locator("#taskLabel").fill("ZZTEST Task Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Question").first()).toBeVisible();
+
+  await page.goto(`/${role.companySlug}/task/${role.slug}`);
+  await expect(page.getByText(/Time remaining:/)).toBeVisible();
+  await expect(page.getByLabel("Full name")).toBeVisible();
+
+  // Simulate this browser having first opened the link 49 hours ago -- past the 48-hour window.
+  const storageKey = `masy-task-opened:${role.companySlug}/${role.slug}`;
+  await page.evaluate((key) => {
+    window.localStorage.setItem(key, String(Date.now() - 49 * 60 * 60 * 1000));
+  }, storageKey);
+  await page.reload();
+
+  await expect(page.getByText(/window has passed/)).toBeVisible();
+  await expect(page.getByLabel("Full name")).not.toBeVisible();
+
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+});

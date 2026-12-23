@@ -48,6 +48,7 @@ export default async function TaskPage({ params }: { params: Promise<{ token: st
                 questions={candidate.openRole.questions}
                 roleTitle={candidate.openRole.title}
                 companyName={candidate.openRole.clientOrg.name}
+                storageKey={token}
               />
             )}
           </div>

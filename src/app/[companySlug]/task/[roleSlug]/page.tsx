@@ -45,6 +45,7 @@ export default async function RoleTaskPage({
                 questions={role.questions}
                 roleTitle={role.title}
                 companyName={role.clientOrg.name}
+                storageKey={`${companySlug}/${roleSlug}`}
               />
             )}
           </div>
