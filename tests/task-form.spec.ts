@@ -374,3 +374,118 @@ test("shareable task link groups questions by section, same as the application f
   await cleanupZzTestTaskQuestions(role.id);
   await cleanupZzTestTaskSections(role.id);
 });
+
+test("submitting the task auto-advances an Applied candidate to Screening, but never pulls someone back", async ({
+  page,
+  context,
+}) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+  await page.locator("#taskLabel").fill("ZZTEST Task Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Question").first()).toBeVisible();
+
+  await page.getByText("+ Add a candidate manually").click();
+  await page.getByLabel("Name").fill("ZZTEST Still Applied");
+  await page.getByLabel("Email (optional)").fill("zztest-still-applied@example.com");
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  await expect(page.getByRole("button", { name: "ZZTEST Still Applied" })).toBeVisible();
+
+  const { rows } = await pool.query<{ id: string; stage: string }>(
+    `SELECT id, stage FROM "Candidate" WHERE "openRoleId" = $1 AND name = 'ZZTEST Still Applied'`,
+    [role.id],
+  );
+  expect(rows[0].stage).toBe("APPLIED");
+  const candidateId = rows[0].id;
+
+  // Someone handed them a personal task link directly (e.g. via "Get task link") without first
+  // moving them to Screening through the pipeline -- simulated here by setting the token
+  // straight in the DB, since the UI only offers that button once already in Screening.
+  const token = `zztest-token-${candidateId}`;
+  await pool.query(`UPDATE "Candidate" SET "taskToken" = $2 WHERE id = $1`, [candidateId, token]);
+
+  const candidatePage = await context.newPage();
+  await candidatePage.goto(`/task/${token}`);
+  await candidatePage.locator('textarea[name^="answer_"], input[name^="answer_"]').first().fill("Still applied answer");
+  await candidatePage.getByRole("button", { name: "Submit" }).click();
+  await expect(candidatePage.getByText("Task submitted")).toBeVisible();
+  await candidatePage.close();
+
+  const afterSubmit = await pool.query<{ stage: string }>(`SELECT stage FROM "Candidate" WHERE id = $1`, [candidateId]);
+  expect(afterSubmit.rows[0].stage).toBe("SCREENING");
+
+  // Someone already further along (e.g. Offer) submitting a stray/late task link must not be
+  // pulled backward to Screening.
+  await pool.query(`UPDATE "Candidate" SET stage = 'OFFER', "taskSubmittedAt" = NULL WHERE id = $1`, [candidateId]);
+  const candidatePage2 = await context.newPage();
+  await candidatePage2.goto(`/task/${token}`);
+  await candidatePage2.locator('textarea[name^="answer_"], input[name^="answer_"]').first().fill("Resubmitted answer");
+  await candidatePage2.getByRole("button", { name: "Submit" }).click();
+  await expect(candidatePage2.getByText("Task submitted")).toBeVisible();
+  await candidatePage2.close();
+
+  const afterResubmit = await pool.query<{ stage: string }>(`SELECT stage FROM "Candidate" WHERE id = $1`, [candidateId]);
+  expect(afterResubmit.rows[0].stage).toBe("OFFER");
+
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+});
+
+test("the applicant detail page separates original application answers from filtering task answers", async ({
+  page,
+  context,
+}) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+
+  await page.goto(`/ops/recruitment/${role.id}`);
+  const taskSection = page.locator("details", { hasText: "Filtering task" });
+  await taskSection.locator("summary").click();
+  await page.locator("#taskLabel").fill("ZZTEST Task Question");
+  await taskSection.getByRole("button", { name: "Add question" }).click();
+  await expect(taskSection.getByText("ZZTEST Task Question").first()).toBeVisible();
+
+  await page.getByText("+ Add a candidate manually").click();
+  await page.getByLabel("Name").fill("ZZTEST Detail Page Candidate");
+  await page.getByLabel("Email (optional)").fill("zztest-detail-page@example.com");
+  await page.getByLabel("Notes (optional)").fill("ZZTEST notes about them");
+  await page.getByRole("button", { name: "Add candidate" }).click();
+  await expect(page.getByRole("button", { name: "ZZTEST Detail Page Candidate" })).toBeVisible();
+
+  const { rows } = await pool.query<{ id: string }>(
+    `SELECT id FROM "Candidate" WHERE "openRoleId" = $1 AND name = 'ZZTEST Detail Page Candidate'`,
+    [role.id],
+  );
+  const candidateId = rows[0].id;
+
+  const token = `zztest-detail-token-${candidateId}`;
+  await pool.query(`UPDATE "Candidate" SET "taskToken" = $2 WHERE id = $1`, [candidateId, token]);
+  const candidatePage = await context.newPage();
+  await candidatePage.goto(`/task/${token}`);
+  await candidatePage.locator('textarea[name^="answer_"], input[name^="answer_"]').first().fill("My task submission");
+  await candidatePage.getByRole("button", { name: "Submit" }).click();
+  await expect(candidatePage.getByText("Task submitted")).toBeVisible();
+  await candidatePage.close();
+
+  await page.goto(`/ops/applicants/${candidateId}`);
+  await expect(page.getByText("Application", { exact: true })).toBeVisible();
+  await expect(page.getByText("ZZTEST notes about them")).toBeVisible();
+  await expect(page.getByText("Filtering task answers")).toBeVisible();
+  await expect(page.getByText("My task submission")).toBeVisible();
+
+  // The notes (application-side) must appear before the task-answers heading in the DOM.
+  const bodyText = await page.locator("body").innerText();
+  const notesIndex = bodyText.indexOf("ZZTEST notes about them");
+  const taskHeadingIndex = bodyText.toLowerCase().indexOf("filtering task answers");
+  expect(notesIndex).toBeGreaterThan(-1);
+  expect(taskHeadingIndex).toBeGreaterThan(notesIndex);
+
+  await cleanupZzTestCandidates(role.id);
+  await cleanupZzTestTaskQuestions(role.id);
+});

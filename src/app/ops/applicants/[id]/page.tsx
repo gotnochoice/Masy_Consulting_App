@@ -3,6 +3,8 @@ import Link from "next/link";
 import { requireRole } from "@/lib/rbac";
 import { db } from "@/lib/db";
 import { CandidateSourceBadge, CANDIDATE_STAGE_ORDER, CANDIDATE_STAGE_LABELS } from "@/components/stage-badge";
+import { AnswerValue } from "@/components/answer-value";
+import { linkify } from "@/lib/linkify";
 import { formatDateShort } from "@/lib/leave";
 import { inputClass, labelClass, buttonClass } from "@/lib/form-styles";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
@@ -27,7 +29,9 @@ export default async function ApplicantDetailPage({ params }: { params: Promise<
   const updateStageWithIds = updateCandidateStage.bind(null, candidate.id, candidate.openRoleId);
   const deleteWithIds = deleteCandidateAndRedirect.bind(null, candidate.id, candidate.openRoleId);
   const convertToEmployeeWithIds = convertCandidateToEmployee.bind(null, candidate.id, candidate.openRoleId);
-  const hasMoreDetails = candidate.howHeard || candidate.answers.length > 0 || candidate.notes;
+  const applicationAnswers = candidate.answers.filter((a) => a.roleQuestion.formType !== "TASK");
+  const taskAnswers = candidate.answers.filter((a) => a.roleQuestion.formType === "TASK");
+  const hasMoreDetails = candidate.howHeard || applicationAnswers.length > 0 || candidate.notes;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -129,28 +133,43 @@ export default async function ApplicantDetailPage({ params }: { params: Promise<
 
         {hasMoreDetails && (
           <div className="space-y-5 border-t border-border pt-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-indigo">Application</p>
             {candidate.howHeard && (
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-light">
                   How they heard about it
                 </p>
-                <p className="mt-1 text-sm leading-relaxed text-ink">{candidate.howHeard}</p>
+                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink">{linkify(candidate.howHeard)}</p>
               </div>
             )}
-            {candidate.answers.map((a) => (
+            {applicationAnswers.map((a) => (
               <div key={a.id}>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-light">
                   {a.roleQuestion.label}
                 </p>
-                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink">{a.value}</p>
+                <AnswerValue type={a.roleQuestion.type} value={a.value} label={a.roleQuestion.label} />
               </div>
             ))}
             {candidate.notes && (
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-light">Notes</p>
-                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink">{candidate.notes}</p>
+                <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink">{linkify(candidate.notes)}</p>
               </div>
             )}
+          </div>
+        )}
+
+        {taskAnswers.length > 0 && (
+          <div className="space-y-5 border-t border-border pt-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-indigo">Filtering task answers</p>
+            {taskAnswers.map((a) => (
+              <div key={a.id}>
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-light">
+                  {a.roleQuestion.label}
+                </p>
+                <AnswerValue type={a.roleQuestion.type} value={a.value} label={a.roleQuestion.label} />
+              </div>
+            ))}
           </div>
         )}
 

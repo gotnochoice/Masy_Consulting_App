@@ -71,14 +71,19 @@ export async function submitRoleTask(
   const existing = await db.candidate.findFirst({
     where: { openRoleId: role.id, email: { equals: parsed.data.email, mode: "insensitive" } },
     orderBy: { createdAt: "desc" },
-    select: { id: true },
+    select: { id: true, stage: true },
   });
 
   const candidateId = await db.$transaction(async (tx) => {
     const candidate = existing
       ? await tx.candidate.update({
           where: { id: existing.id },
-          data: { taskSubmittedAt: new Date() },
+          data: {
+            taskSubmittedAt: new Date(),
+            // Same reasoning as the per-candidate task link: completing the task moves them
+            // past "applied", but never pulls someone back from further along in the pipeline.
+            stage: existing.stage === "APPLIED" ? "SCREENING" : undefined,
+          },
         })
       : await tx.candidate.create({
           data: {

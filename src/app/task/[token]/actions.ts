@@ -57,7 +57,17 @@ export async function submitTask(
   }
 
   await db.$transaction([
-    db.candidate.update({ where: { id: candidate.id }, data: { taskSubmittedAt: new Date() } }),
+    db.candidate.update({
+      where: { id: candidate.id },
+      data: {
+        taskSubmittedAt: new Date(),
+        // Completing the filtering task means they've moved past the bare "applied" stage,
+        // even if whoever sent them this link didn't move them to Screening first -- but never
+        // pull someone BACK from further along (Interviewing, Offer, etc.) just because they
+        // got around to submitting a task late.
+        stage: candidate.stage === "APPLIED" ? "SCREENING" : undefined,
+      },
+    }),
     ...answers.map((a) =>
       db.candidateAnswer.upsert({
         where: { candidateId_roleQuestionId: { candidateId: candidate.id, roleQuestionId: a.roleQuestionId } },
