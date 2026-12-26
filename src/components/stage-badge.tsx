@@ -60,6 +60,20 @@ export function CandidateSourceBadge({ source }: { source: CandidateSource }) {
   return <span className={badgeClass(SOURCE_STYLES[source])}>{CANDIDATE_SOURCE_LABELS[source]}</span>;
 }
 
+export function TaskStatusBadge({
+  candidate,
+}: {
+  candidate: { taskSubmittedAt: Date | null; taskInviteSentAt: Date | null };
+}) {
+  if (candidate.taskSubmittedAt) {
+    return <span className={badgeClass("bg-indigo text-white")}>Submitted</span>;
+  }
+  if (candidate.taskInviteSentAt) {
+    return <span className={badgeClass("bg-orange-light/40 text-orange")}>Sent, not yet</span>;
+  }
+  return <span className="text-xs text-slate-light">—</span>;
+}
+
 export const CANDIDATE_STAGE_ORDER: CandidateStage[] = [
   "APPLIED",
   "SCREENING",

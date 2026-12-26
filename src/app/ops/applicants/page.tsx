@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/rbac";
 import { db } from "@/lib/db";
-import { CandidateStageBadge, CandidateSourceBadge, CANDIDATE_STAGE_ORDER, CANDIDATE_STAGE_LABELS } from "@/components/stage-badge";
+import {
+  CandidateStageBadge,
+  CandidateSourceBadge,
+  TaskStatusBadge,
+  CANDIDATE_STAGE_ORDER,
+  CANDIDATE_STAGE_LABELS,
+} from "@/components/stage-badge";
 import { formatDateShort } from "@/lib/leave";
 import { inputClass, labelClass, buttonClass } from "@/lib/form-styles";
 import { CopyValuesButton } from "@/components/copy-values-button";
@@ -9,21 +15,39 @@ import type { CandidateStage, Prisma } from "@/generated/prisma/client";
 
 const PAGE_SIZE = 50;
 
+const TASK_FILTER_OPTIONS = [
+  { value: "submitted", label: "Submitted" },
+  { value: "sent", label: "Sent, not yet submitted" },
+  { value: "not_sent", label: "Not sent" },
+] as const;
+type TaskFilter = (typeof TASK_FILTER_OPTIONS)[number]["value"];
+
 export default async function OpsApplicantsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; roleId?: string; excludeRole?: string; stage?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; roleId?: string; excludeRole?: string; stage?: string; task?: string; page?: string }>;
 }) {
   await requireRole("MASY_OPS");
-  const { q, roleId, excludeRole, stage, page: pageParam } = await searchParams;
+  const { q, roleId, excludeRole, stage, task, page: pageParam } = await searchParams;
   const validStage = stage && (CANDIDATE_STAGE_ORDER as string[]).includes(stage) ? (stage as CandidateStage) : undefined;
+  const validTask = TASK_FILTER_OPTIONS.some((o) => o.value === task) ? (task as TaskFilter) : undefined;
   const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
   // "Exclude this role" only does anything once a role is actually picked.
   const excludingRole = !!(roleId && excludeRole === "1");
 
+  const taskWhere: Prisma.CandidateWhereInput =
+    validTask === "submitted"
+      ? { taskSubmittedAt: { not: null } }
+      : validTask === "sent"
+        ? { taskInviteSentAt: { not: null }, taskSubmittedAt: null }
+        : validTask === "not_sent"
+          ? { taskInviteSentAt: null }
+          : {};
+
   const where: Prisma.CandidateWhereInput = {
     ...(roleId ? { openRoleId: excludingRole ? { not: roleId } : roleId } : {}),
     ...(validStage ? { stage: validStage } : {}),
+    ...taskWhere,
     ...(q
       ? {
           OR: [
@@ -50,7 +74,7 @@ export default async function OpsApplicantsPage({
   ]);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const hasFilters = !!(q || roleId || validStage);
+  const hasFilters = !!(q || roleId || validStage || validTask);
   const selectedRole = roleId ? roles.find((r) => r.id === roleId) : undefined;
   const missingEmailCount = contactRows.filter((c) => !c.email).length;
   const missingPhoneCount = contactRows.filter((c) => !c.phone).length;
@@ -63,6 +87,7 @@ export default async function OpsApplicantsPage({
     if (roleId) params.set("roleId", roleId);
     if (excludingRole) params.set("excludeRole", "1");
     if (validStage) params.set("stage", validStage);
+    if (validTask) params.set("task", validTask);
     if (p > 1) params.set("page", String(p));
     const qs = params.toString();
     return `/ops/applicants${qs ? `?${qs}` : ""}`;
@@ -100,6 +125,15 @@ export default async function OpsApplicantsPage({
             <option value="">All stages</option>
             {CANDIDATE_STAGE_ORDER.map((s) => (
               <option key={s} value={s}>{CANDIDATE_STAGE_LABELS[s]}</option>
+            ))}
+          </select>
+        </div>
+        <div className="min-w-[180px]">
+          <label className={labelClass} htmlFor="task">Filtering task</label>
+          <select id="task" name="task" defaultValue={validTask ?? ""} className={inputClass}>
+            <option value="">Any</option>
+            {TASK_FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </select>
         </div>
@@ -143,6 +177,10 @@ export default async function OpsApplicantsPage({
             </p>
             {c.email && <p className="mt-1 truncate text-xs text-slate-light">{c.email}</p>}
             {c.phone && <p className="text-xs text-slate-light">{c.phone}</p>}
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-xs text-slate-light">Task:</span>
+              <TaskStatusBadge candidate={c} />
+            </div>
             <div className="mt-2 flex items-center justify-between">
               <CandidateSourceBadge source={c.source} />
               <span className="text-xs text-slate-light">{formatDateShort(c.createdAt)}</span>
@@ -168,6 +206,7 @@ export default async function OpsApplicantsPage({
                 <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Role</th>
                 <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Company</th>
                 <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Stage</th>
+                <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Task</th>
                 <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Source</th>
                 <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-slate-light">Applied</th>
               </tr>
@@ -185,6 +224,7 @@ export default async function OpsApplicantsPage({
                   <td className="px-3 py-2.5 text-slate">{c.openRole.title}</td>
                   <td className="px-3 py-2.5 text-slate">{c.openRole.clientOrg.name}</td>
                   <td className="px-3 py-2.5"><CandidateStageBadge stage={c.stage} /></td>
+                  <td className="px-3 py-2.5"><TaskStatusBadge candidate={c} /></td>
                   <td className="px-3 py-2.5"><CandidateSourceBadge source={c.source} /></td>
                   <td className="px-3 py-2.5 text-xs text-slate">{formatDateShort(c.createdAt)}</td>
                 </tr>

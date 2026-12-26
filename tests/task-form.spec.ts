@@ -489,3 +489,34 @@ test("the applicant detail page separates original application answers from filt
   await cleanupZzTestCandidates(role.id);
   await cleanupZzTestTaskQuestions(role.id);
 });
+
+test("the Applicants page can filter to everyone who has (or hasn't) done the filtering task", async ({ page }) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+
+  await pool.query(
+    `INSERT INTO "Candidate" (id, "openRoleId", name, email, stage, source, "taskInviteSentAt", "taskSubmittedAt", "createdAt", "updatedAt")
+     VALUES
+       (gen_random_uuid()::text, $1, 'ZZTEST Task Not Sent', 'zztest-not-sent@example.com', 'APPLIED', 'WEBSITE', NULL, NULL, now(), now()),
+       (gen_random_uuid()::text, $1, 'ZZTEST Task Sent Only', 'zztest-sent-only@example.com', 'SCREENING', 'WEBSITE', now(), NULL, now(), now()),
+       (gen_random_uuid()::text, $1, 'ZZTEST Task Submitted', 'zztest-submitted@example.com', 'SCREENING', 'WEBSITE', now(), now(), now(), now())`,
+    [role.id],
+  );
+
+  await page.goto(`/ops/applicants?q=ZZTEST+Task&task=submitted`);
+  await expect(page.getByText("ZZTEST Task Submitted").last()).toBeVisible();
+  await expect(page.getByText("ZZTEST Task Sent Only")).not.toBeVisible();
+  await expect(page.getByText("ZZTEST Task Not Sent")).not.toBeVisible();
+
+  await page.goto(`/ops/applicants?q=ZZTEST+Task&task=sent`);
+  await expect(page.getByText("ZZTEST Task Sent Only").last()).toBeVisible();
+  await expect(page.getByText("ZZTEST Task Submitted")).not.toBeVisible();
+  await expect(page.getByText("ZZTEST Task Not Sent")).not.toBeVisible();
+
+  await page.goto(`/ops/applicants?q=ZZTEST+Task&task=not_sent`);
+  await expect(page.getByText("ZZTEST Task Not Sent").last()).toBeVisible();
+  await expect(page.getByText("ZZTEST Task Sent Only")).not.toBeVisible();
+  await expect(page.getByText("ZZTEST Task Submitted")).not.toBeVisible();
+
+  await cleanupZzTestCandidates(role.id);
+});
