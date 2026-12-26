@@ -11,6 +11,8 @@ import {
 import { formatDateShort } from "@/lib/leave";
 import { inputClass, labelClass, buttonClass } from "@/lib/form-styles";
 import { CopyValuesButton } from "@/components/copy-values-button";
+import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { moveAllTaskSubmittedToScreening } from "./actions";
 import type { CandidateStage, Prisma } from "@/generated/prisma/client";
 
 const PAGE_SIZE = 50;
@@ -58,7 +60,7 @@ export default async function OpsApplicantsPage({
       : {}),
   };
 
-  const [totalCount, candidates, roles, contactRows] = await Promise.all([
+  const [totalCount, candidates, roles, contactRows, submittedButStillAppliedCount] = await Promise.all([
     db.candidate.count({ where }),
     db.candidate.findMany({
       where,
@@ -71,6 +73,9 @@ export default async function OpsApplicantsPage({
     // Copy-all-emails/phones and the missing-contact counts need every matching candidate,
     // not just the current page -- kept cheap by selecting only the two columns they need.
     db.candidate.findMany({ where, select: { email: true, phone: true } }),
+    // Independent of the filters above -- always shows the true count across every role, so
+    // the "catch everyone up" button is there whether or not you're currently filtering by it.
+    db.candidate.count({ where: { taskSubmittedAt: { not: null }, stage: "APPLIED" } }),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
@@ -155,6 +160,15 @@ export default async function OpsApplicantsPage({
           {missingPhoneCount > 0 && ` · ${missingPhoneCount} without a phone on file`}
         </p>
         <div className="flex items-center gap-2">
+          {submittedButStillAppliedCount > 0 && (
+            <ConfirmSubmitButton
+              action={moveAllTaskSubmittedToScreening}
+              confirmMessage={`Move ${submittedButStillAppliedCount} candidate(s) who've already completed the filtering task, but are still marked "Applied", to "Screening"? This only fixes their stage -- nothing gets re-sent to them.`}
+              className="rounded-btn border border-indigo/30 bg-indigo-tint px-3 py-2 text-xs font-medium text-indigo hover:bg-indigo-tint/70"
+            >
+              Move {submittedButStillAppliedCount} task-done to Screening
+            </ConfirmSubmitButton>
+          )}
           <CopyValuesButton values={emails} noun="email" />
           <CopyValuesButton values={phones} noun="phone number" />
         </div>

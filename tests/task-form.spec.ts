@@ -520,3 +520,37 @@ test("the Applicants page can filter to everyone who has (or hasn't) done the fi
 
   await cleanupZzTestCandidates(role.id);
 });
+
+test("the Applicants page can bulk-move everyone who's done the task but is still stuck at Applied", async ({
+  page,
+}) => {
+  const role = await findSeededRole();
+  await cleanupZzTestCandidates(role.id);
+
+  const before = await pool.query<{ count: string }>(
+    `SELECT count(*) FROM "Candidate" WHERE "taskSubmittedAt" IS NOT NULL AND stage = 'APPLIED'`,
+  );
+  expect(before.rows[0].count).toBe("0");
+
+  await pool.query(
+    `INSERT INTO "Candidate" (id, "openRoleId", name, email, stage, source, "taskInviteSentAt", "taskSubmittedAt", "createdAt", "updatedAt")
+     VALUES (gen_random_uuid()::text, $1, 'ZZTEST Stuck At Applied', 'zztest-stuck@example.com', 'APPLIED', 'WEBSITE', now(), now(), now(), now())`,
+    [role.id],
+  );
+
+  await page.goto("/ops/applicants");
+  const bulkButton = page.getByRole("button", { name: "Move 1 task-done to Screening" });
+  await expect(bulkButton).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await bulkButton.click();
+  await expect(bulkButton).not.toBeVisible();
+
+  const after = await pool.query<{ stage: string }>(
+    `SELECT stage FROM "Candidate" WHERE "openRoleId" = $1 AND name = 'ZZTEST Stuck At Applied'`,
+    [role.id],
+  );
+  expect(after.rows[0].stage).toBe("SCREENING");
+
+  await cleanupZzTestCandidates(role.id);
+});
